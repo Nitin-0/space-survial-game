@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111a">
+  <title>ECHOVERSE — Frontier Survey</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./src/styles.css">
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+</head>
+<body>
+  <main id="game-shell">
+    <canvas id="renderCanvas"></canvas>
+    <div class="vignette"></div>
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">E</span><div><b>ECHOVERSE</b><small>FRONTIER SURVEY PROGRAM</small></div></div>
+      <div class="system-readout"><span class="live-dot"></span><span id="sectorReadout">SECTOR 07 / LYSARA</span><i></i><span id="clock">LOCAL 14:32</span></div>
+      <button class="icon-btn" id="pauseBtn" title="Pause">Ⅱ</button>
+    </header>
+    <div class="gps-bar" id="gpsBar">
+      <span class="gps-tag">GPS</span>
+      <span class="gps-arrow" id="gpsArrow">▲</span>
+      <b id="gpsTarget">RANGER SHIP</b>
+      <i></i>
+      <span id="gpsDist">18 M</span>
+      <i></i>
+      <span id="gpsHeading">HDG 180°</span>
+    </div>
+
+    <section class="left-stack">
+      <div class="panel objective">
+        <div class="eyebrow">CURRENT DIRECTIVE <span>01 / 04</span></div>
+        <h1>THE QUIET<br>FRONTIER</h1>
+        <p>Survey the surface. Recover enough ferrite to restore your scanner relay.</p>
+        <div class="objective-progress"><span id="objectiveFill"></span></div>
+        <small id="objectiveText">0 / 3 FERRITE COLLECTED</small>
+      </div>
+      <div class="panel status-panel">
+        <div class="panel-heading">EXOSUIT STATUS <span class="status-good">NOMINAL</span></div>
+        <div class="meter-row"><span>VITALS</span><div class="meter"><i id="healthBar" class="health"></i></div><b id="healthValue">100</b></div>
+        <div class="meter-row"><span>OXYGEN</span><div class="meter"><i id="oxygenBar" class="oxygen"></i></div><b id="oxygenValue">100</b></div>
+        <div class="meter-row"><span>THERMAL</span><div class="meter"><i id="thermalBar" class="thermal"></i></div><b id="thermalValue">100</b></div>
+      </div>
+      <div class="panel discovery-mini">
+        <div class="panel-heading">LOCAL BIOSIGNATURES <span id="scanCount">0 LOGGED</span></div>
+        <div class="signature"><span class="sig-icon plant">✳</span><div><b>Flora samples</b><small id="floraCount">Uncatalogued</small></div><span class="sig-state">●</span></div>
+        <div class="signature"><span class="sig-icon fauna">⌁</span><div><b>Fauna traces</b><small>Movement detected</small></div><span class="sig-state">●</span></div>
+        <div class="signature"><span class="sig-icon mineral">◇</span><div><b>Mineral deposits</b><small id="mineralCount">3 deposits nearby</small></div><span class="sig-state">●</span></div>
+      </div>
+    </section>
+
+    <section class="right-stack">
+      <div class="panel planet-card">
+        <div class="eyebrow">PLANETARY SURVEY / <span id="planetIndex">01</span></div>
+        <h2 id="planetName">LYSARA-4</h2>
+        <div class="planet-type" id="planetType">TEMPERATE • FUNGAL HIGHLANDS</div>
+        <div class="planet-stats"><div><small>GRAVITY</small><b id="planetGravity">0.82 G</b></div><div><small>ATMOSPHERE</small><b id="planetAtmo">O₂ / N₂</b></div><div><small>WEATHER</small><b class="weather" id="planetWeather">CLEAR</b></div></div>
+        <div class="coords"><span>POSITION</span><b id="coords">X +012.4 / Z -008.1</b></div>
+        <button class="warp-mini-btn" id="openMapBtn">◎ SWITCH PLANET</button>
+      </div>
+      <div class="panel scanner-card">
+        <div class="scanner-head"><span>RADAR / SCAN ARRAY</span><span id="scannerState">STANDBY</span></div>
+        <button type="button" class="minimap-btn" id="minimapBtn" title="Open Surface Map (M)">
+          <canvas id="minimapCanvas" width="144" height="144"></canvas>
+        </button>
+        <p id="scannerHint">Aim at a nearby lifeform or mineral and press <kbd>E</kbd> to analyse.</p>
+      </div>
+    </section>
+
+    <div class="flight-prompt" id="flightPrompt"><kbd>G</kbd> BOARD RANGER SURVEYOR</div>
+    <div id="planetBeacons" class="planet-beacons"></div>
+    <div id="warpFlash" class="warp-flash"></div>
+    <div class="flight-hud" id="flightHud">
+      <div class="flight-stats-row">
+        <div class="flight-readout"><small>VELOCITY</small><b id="flightSpeed">0 KM/H</b></div>
+        <div class="flight-readout"><small>ALTITUDE</small><b id="flightAltitude">ALT 0 M</b></div>
+        <div class="flight-readout"><small>V/S</small><b id="flightVS">+0.0 M/S</b></div>
+        <div class="flight-readout"><small>HEADING</small><b id="flightHeading">HDG 180°</b></div>
+        <div class="flight-readout"><small>BOOST</small><div class="flight-meter"><i id="boostBar"></i></div></div>
+        <div class="flight-readout"><small>SYSTEMS</small><b id="flightMode">STAB · CHASE · GEAR</b></div>
+      </div>
+      <div class="flight-controls">W/S THRUST · SHIFT BOOST · X BRAKE · A/D YAW · ↑/↓ PITCH · Q/E ROLL · SPACE/CTRL VTOL · B GEAR · F FIRE · V CAM · L STAB · H WARP · G LAND</div>
+    </div>
+    <div class="crosshair"><span></span><i></i></div>
+    <div class="bottom-left"><span class="key-hint"><kbd>W A S D</kbd> MOVE</span><span class="key-hint"><kbd>SHIFT</kbd> SPRINT</span><span class="key-hint"><kbd>SPACE</kbd> JUMP</span></div>
+    <div class="bottom-center"><div class="interaction" id="interaction"> <kbd>F</kbd> <span>COLLECT RESOURCE</span></div><div class="interaction secondary" id="scanInteraction"><kbd>E</kbd><span>SCAN TARGET</span></div></div>
+    <div class="bottom-right"><div class="tool-label">MULTI-TOOL <b>MINING BEAM</b></div><div class="tool-charge"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="weapon-note">PRIMARY <kbd>F</kbd>  /  SCAN <kbd>E</kbd></div></div>
+
+    <nav class="quick-nav">
+      <button data-panel="inventory"><b>▤</b><span>INVENTORY</span><kbd>I</kbd></button>
+      <button data-panel="craft"><b>⚒</b><span>CRAFT</span><kbd>C</kbd></button>
+      <button data-panel="discoveries"><b>✧</b><span>LOGBOOK</span><kbd>J</kbd></button>
+      <button data-panel="map"><b>◎</b><span>STAR MAP</span><kbd>M</kbd></button>
+    </nav>
+
+    <div class="modal-wrap hidden" id="panelWrap">
+      <section class="modal panel" id="modalContent"></section>
+    </div>
+    <div class="toast" id="toast"></div>
+    <div class="boot-screen" id="bootScreen"><div class="boot-logo">E</div><div class="boot-title">ECHOVERSE</div><div class="boot-sub">INITIALISING FRONTIER SYSTEMS</div><div class="boot-line"><i></i></div><small>PROCEDURAL TERRAIN // SURVEY NODE 07</small></div>
+    <div class="pause-screen hidden" id="pauseScreen"><div class="pause-box"><div class="eyebrow">SYSTEM PAUSED</div><h2>TAKE A BREATH,<br>EXPLORER.</h2><p>Your expedition is on hold.</p><button class="primary-btn" id="resumeBtn">RESUME EXPEDITION</button></div></div>
+  </main>
+  <script src="./src/game.js"></script>
+</body>
+</html>
