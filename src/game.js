@@ -5,9 +5,16 @@
   const $ = (id) => document.getElementById(id);
   const NATURE_BASE = "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/nature_pack/";
   const TEX_BASE = "https://cdn.jsdelivr.net/gh/themrboyd/solar-system-threejs@d3a8583af9915037c7de45d30ea1bfdb1cff3f4e/public/textures/";
-  const WORLD_SIZE = 2200;
-  const MAP_HALF = 1100;
-  const FLIGHT_BOUND = 980;
+  // Pinned CC0 Quaternius packs (jsDelivr first, raw GitHub fallback — see loadContainerWithFallback)
+  const QS_BASE = "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/";
+  const GUN_BASE = QS_BASE + "modular_sci_fi_guns_pack/";
+  const SPACE_BASE = QS_BASE + "ultimate_space_pack/";
+  const DINO_BASE = QS_BASE + "dinosaurs_pack/";
+  const WORLD_SIZE = 5200;
+  const MAP_HALF = WORLD_SIZE / 2;
+  const FLIGHT_BOUND = MAP_HALF - 120;
+  const TERRAIN_RES = 220; // grid cells per side (~23.6 m spacing, smooth + fast load)
+  const G0 = 9.81;
   const PLANETS = [
     {
       id: "lysara", name: "LYSARA-4", sector: "SECTOR 07 / LYSARA",
@@ -32,9 +39,18 @@
       heightFn: (x, z) => {
         const flat = Math.min(1, Math.hypot(x, z) / 85);
         const hills = Math.sin(x * .0095) * 14 + Math.cos(z * .011) * 12 + Math.sin((x + z) * .0065) * 10 + Math.sin(x * .032) * 2.2 + Math.cos(z * .036) * 1.9;
-        return hills * (0.2 + flat * 0.8);
+        const ranges = Math.sin(x * .0021) * Math.cos(z * .0018) * 34 + Math.sin((x - z) * .0011) * 12;
+        return (hills + ranges) * (0.2 + flat * 0.8);
       },
-      thermalBase: 96, thermalDrain: 8
+      survival: { o2Drain: 0.11, thermalDrain: 0.07, hazard: "MILD" },
+      monsters: [
+        { kind: "ground", name: "Veridian Raptor", url: DINO_BASE + "Velociraptor.glb", height: 1.9, yaw: 0, tint: "#7fa35a",
+          hp: 80, speed: 8.5, damage: 12, mass: 95, radius: 1.1, aggro: 55, leap: true,
+          anims: { idle: "Idle", walk: "Walk", run: "Run", attack: "Attack", death: "Death", jump: "Jump" } },
+        { kind: "flyer", name: "Spore Drifter", url: SPACE_BASE + "Enemy_Small-transformed.glb", height: 1.5, yaw: 0, tint: "#b8e07a",
+          hp: 45, speed: 7, damage: 8, mass: 30, radius: 0.9, aggro: 45, hover: 4.5,
+          anims: { idle: "Flying_Idle", walk: "Flying_Idle", run: "Fast_Flying", attack: "Headbutt", death: "Death", hit: "HitReact" } }
+      ]
     },
     {
       id: "ignis", name: "IGNIS-7", sector: "SECTOR 07 / IGNIS",
@@ -59,9 +75,18 @@
       heightFn: (x, z) => {
         const flat = Math.min(1, Math.hypot(x, z) / 85);
         const ridge = Math.sin(x * .011) * 16 + Math.cos(z * .012) * 14 + Math.abs(Math.sin((x - z) * .007)) * 18 - 10 + Math.sin(x * .036) * 2.5;
-        return ridge * (0.2 + flat * 0.8);
+        const volcanoes = Math.max(0, Math.sin(x * .0019) * Math.sin(z * .0023)) * 46;
+        return (ridge + volcanoes) * (0.2 + flat * 0.8);
       },
-      thermalBase: 64, thermalDrain: 16
+      survival: { o2Drain: 0.32, thermalDrain: 0.42, hazard: "HEAT" },
+      monsters: [
+        { kind: "ground", name: "Magma Brute", url: SPACE_BASE + "Enemy_Large-transformed.glb", height: 3.1, yaw: 0, tint: "#d0703c",
+          hp: 170, speed: 5.2, damage: 20, mass: 260, radius: 1.5, aggro: 50, leap: false,
+          anims: { idle: "Idle", walk: "Walk", run: "Run", attack: "Punch", death: "Death", hit: "HitReact", jump: "Jump" } },
+        { kind: "flyer", name: "Cinder Wisp", url: SPACE_BASE + "Enemy_Flying-transformed.glb", height: 1.8, yaw: 0, tint: "#ff9a4a",
+          hp: 55, speed: 8, damage: 10, mass: 35, radius: 1.0, aggro: 50, hover: 5.5,
+          anims: { idle: "Flying_Idle", walk: "Flying_Idle", run: "Fast_Flying", attack: "Headbutt", death: "Death", hit: "HitReact" } }
+      ]
     },
     {
       id: "glacies", name: "GLACIES-2", sector: "SECTOR 07 / GLACIES",
@@ -86,15 +111,26 @@
       heightFn: (x, z) => {
         const flat = Math.min(1, Math.hypot(x, z) / 85);
         const peaks = Math.sin(x * .0085) * 18 + Math.cos(z * .0092) * 15 + Math.sin((x + z) * .0058) * 14 + Math.cos(z * .03) * 2.2;
-        return peaks * (0.2 + flat * 0.8);
+        const glaciers = Math.pow(Math.max(0, Math.sin(x * .0016) * Math.cos(z * .0015)), 2) * 60;
+        return (peaks + glaciers) * (0.2 + flat * 0.8);
       },
-      thermalBase: 72, thermalDrain: 14
+      survival: { o2Drain: 0.22, thermalDrain: 0.36, hazard: "COLD" },
+      monsters: [
+        { kind: "ground", name: "Frost Raptor", url: DINO_BASE + "Velociraptor.glb", height: 2.0, yaw: 0, tint: "#cfe6f5",
+          hp: 70, speed: 9.5, damage: 11, mass: 85, radius: 1.1, aggro: 60, leap: true,
+          anims: { idle: "Idle", walk: "Walk", run: "Run", attack: "Attack", death: "Death", jump: "Jump" } },
+        { kind: "flyer", name: "Rime Sprite", url: SPACE_BASE + "Enemy_ExtraSmall-transformed.glb", height: 1.3, yaw: 0, tint: "#a6e8ff",
+          hp: 35, speed: 9, damage: 7, mass: 22, radius: 0.8, aggro: 50, hover: 4,
+          anims: { idle: "Flying_Idle", walk: "Flying_Idle", run: "Fast_Flying", attack: "Headbutt", death: "Death", hit: "HitReact" } }
+      ]
     }
   ];
 
   const state = {
     health: 100, oxygen: 100, thermal: 100, ferrite: 0, carbon: 0,
-    inventory: { "Ferrite Dust": 0, "Carbon": 0, "Ion Battery": 1 },
+    inventory: { "Ferrite Dust": 0, "Carbon": 0, "Bio-Gel": 0, "Energy Cells": 90, "Med Injector": 1, "O₂ Canister": 1, "Thermal Gel": 1 },
+    stats: { ferrite: 0, carbon: 0, kills: 0 }, directive: 0,
+    dead: false, deathTimer: 0, lastDamageTime: -99, warnings: {},
     discoveries: [], scanned: new Set(), target: null, paused: false,
     playerSpeed: 0.12, scanCooldown: 0, collectCooldown: 0,
     flying: false, flightSpeed: 0, flightMaxSpeed: 0.72,
@@ -103,6 +139,10 @@
   let currentPlanet = PLANETS[0];
   let scene, camera, hemi, player, playerRoot, playerAnims = {}, currentAnim = null, terrain, sun, shipRoot, shipModel, shipExhaust = [], worldRoot, skyPlanets = [], lockedPlanetTarget = null, warpCooldown = 0, basinMat = null, materials = {}, resources = [], flora = [], fauna = [], time = 0;
   let planetLoadToken = 0;
+  let planetOwnedMaterials = [];
+  let targetScanTimer = 0;
+  // Shortest signed angular difference (b - a) wrapped to [-PI, PI]
+  const angleDelta = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2; return d; };
   const assetCache = new Map();
   const MOUSE_SENSITIVITY = 0.0022;
   const camState = {
@@ -121,7 +161,7 @@
     pulseTarget: null, // { sp, eta } when cruising to a distant planet star!
     shields: 100
   };
-  const SHIP_CAM_NAMES = ["CHASE", "COCKPIT", "WIDE"];
+  const SHIP_CAM_NAMES = ["CHASE", "COCKPIT", "NOSE", "WIDE"];
   const plasmaBolts = [];
   let landingStruts = [], retroCones = [], landingPad = null, landingPadMat = null, dustRing = null, dustMat = null;
   let atmoDome = null, atmoMat = null, spaceDome = null, spaceStarMat = null, solarGroup = null, solarCoronaMats = [], orbitalAsteroids = [], spaceZone = "surface";
@@ -143,7 +183,7 @@
   function makeScene() {
     scene = new BABYLON.Scene(engine);
     scene.fogMode = BABYLON.Scene.FOGMODE_EXP2;
-    scene.collisionsEnabled = true;
+    scene.skipPointerMovePicking = true; // no hover picking needed; saves CPU with many meshes
     materials.player = mat("explorer suit","#b7c8bd");
     materials.dark = mat("suit graphite","#273b3b");
     materials.glow = mat("visor","#74c8c0","#2b7773",0.2);
@@ -157,9 +197,12 @@
 
     createPlayer();
     createShip();
+    createWeapons();
     camera = new BABYLON.TargetCamera("lockedCamera", new BABYLON.Vector3(0, 5, 8.5), scene);
-    camera.minZ = 0.2;
-    camera.maxZ = 20000;
+    // Reverse depth buffer + a sane near plane: far hills and slopes no longer z-fight or
+    // "swallow" trees/rocks at distance (minZ 0.2 / maxZ 20000 had very poor depth precision).
+    camera.minZ = 0.35;
+    camera.maxZ = 40000;
     scene.activeCamera = camera;
     loadPlanet(0, true);
     updateCamera(0);
@@ -174,18 +217,22 @@
       const fwd=new BABYLON.Vector3(Math.sin(shipYaw)*Math.cos(shipPitch),-Math.sin(shipPitch),Math.cos(shipYaw)*Math.cos(shipPitch));
       const speedRatio=Math.min(1,shipPhys.vel.length()/(state.flightMaxSpeed*1.65*60));
       targetFov=shipPhys.pulseTarget?1.12:shipPhys.boosting?1.04:0.8+speedRatio*0.14;
-      if(shipPhys.camMode===1){
-        // First-person cockpit camera looking right past the nose
-        camPos=shipRoot.position.add(fwd.scale(3.6));
-        camPos.y+=1.4;
-        target=camPos.add(fwd.scale(45));
+      if(shipPhys.camMode===1||shipPhys.camMode===2){
+        // First-person Cockpit (with interior overlay) or unobstructed Nose view
+        const lookYaw=shipYaw+(camState.dragging?camState.shipYawOffset*0.6:0);
+        const lookPitch=shipPitch+(camState.dragging?(camState.shipPitch-0.16)*0.5:0);
+        const lookFwd=new BABYLON.Vector3(Math.sin(lookYaw)*Math.cos(lookPitch),-Math.sin(lookPitch),Math.cos(lookYaw)*Math.cos(lookPitch));
+        camPos=shipRoot.position.add(fwd.scale(3.8));
+        camPos.y+=1.55;
+        target=camPos.add(lookFwd.scale(48));
+        targetFov=shipPhys.pulseTarget?1.16:shipPhys.boosting?1.08:shipPhys.camMode===1?0.96:0.86;
       }else{
         if(!camState.dragging){
           camState.shipYawOffset=BABYLON.Scalar.Lerp(camState.shipYawOffset,0,Math.min(1,dt*4.5));
         }
         const yaw=shipYaw+camState.shipYawOffset;
-        const pitch=shipPhys.camMode===2?Math.max(0.24,camState.shipPitch):camState.shipPitch;
-        const r=shipPhys.camMode===2?25:camState.shipRadius;
+        const pitch=shipPhys.camMode===3?Math.max(0.24,camState.shipPitch):camState.shipPitch;
+        const r=shipPhys.camMode===3?25:camState.shipRadius;
         const hDist=Math.cos(pitch)*r;
         target=shipRoot.position.add(fwd.scale(4.5));
         target.y+=0.8;
@@ -197,10 +244,15 @@
       }
     }else{
       const yaw=camState.yaw;
-      const pitch=camState.pitch;
+      const pitch=Math.max(-0.7,camState.pitch-weaponState.recoil); // recoil kicks the view up
       const r=camState.radius;
       const hDist=Math.cos(pitch)*r;
-      target=new BABYLON.Vector3(playerRoot.position.x,playerRoot.position.y+1.8,playerRoot.position.z);
+      // Over-the-shoulder framing: the crosshair sits beside the explorer, not on their back
+      const shoulder=0.85;
+      target=new BABYLON.Vector3(
+        playerRoot.position.x+Math.cos(yaw)*shoulder,
+        playerRoot.position.y+1.8,
+        playerRoot.position.z-Math.sin(yaw)*shoulder);
       camPos=new BABYLON.Vector3(
         target.x-Math.sin(yaw)*hDist,
         target.y+Math.sin(pitch)*r,
@@ -209,8 +261,14 @@
     }
     const minCamY=heightAt(camPos.x,camPos.z)+1.0;
     if(camPos.y<minCamY)camPos.y=minCamY;
+    if(camShake>0.001){
+      camPos.x+=(Math.random()-.5)*camShake;camPos.y+=(Math.random()-.5)*camShake;camPos.z+=(Math.random()-.5)*camShake;
+      camShake*=Math.exp(-7*Math.max(dt,0.016));
+    }
     camera.position.copyFrom(camPos);
     camera.setTarget(target);
+    aimOrigin.copyFrom(camPos);
+    target.subtractToRef(camPos,aimDir);aimDir.normalize();
     camera.fov=BABYLON.Scalar.Lerp(camera.fov,targetFov,dt>0?Math.min(1,dt*6):1);
   }
   canvas.addEventListener("pointerdown",e=>{
@@ -242,16 +300,59 @@
       camState.radius=Math.max(4.5,Math.min(16,camState.radius+delta));
     }
   },{passive:false});
-  function heightAt(x,z){ return currentPlanet.heightFn(x,z); }
+  // Height of the RENDERED terrain (same triangles as the mesh), so objects sit exactly on the surface.
+  let terrainGrid = null;
+  function heightAt(x,z){
+    const g=terrainGrid;
+    if(!g||g.planetId!==currentPlanet.id)return currentPlanet.heightFn(x,z);
+    const fx=(x/g.size+.5)*g.n, fz=(z/g.size+.5)*g.n;
+    if(!(fx>=0&&fz>=0&&fx<g.n&&fz<g.n))return currentPlanet.heightFn(x,z);
+    const ix=Math.floor(fx),iz=Math.floor(fz),tx=fx-ix,tz=fz-iz,w=g.n+1,h=g.h;
+    const ha=h[iz*w+ix],hb=h[iz*w+ix+1],hc=h[(iz+1)*w+ix],hd=h[(iz+1)*w+ix+1];
+    return tx+tz<=1?ha+(hb-ha)*tx+(hc-ha)*tz:hd+(hc-hd)*(1-tx)+(hb-hd)*(1-tz);
+  }
+  // Walkable surface: frozen lakes on GLACIES can be walked on.
+  function walkHeight(x,z){
+    const h=heightAt(x,z);
+    return currentPlanet.basin==="ice"?Math.max(h,currentPlanet.basinLevel??-9.5):h;
+  }
+  // Lowest terrain point under a circular footprint (so nothing floats on the downhill side).
+  function footprintMin(x,z,r){
+    let m=heightAt(x,z);
+    for(let k=0;k<6;k++){const a=k*Math.PI/3;m=Math.min(m,heightAt(x+Math.cos(a)*r,z+Math.sin(a)*r));}
+    return m;
+  }
+  // Tilt a node toward the terrain normal (strength 0 = upright, 1 = fully slope-aligned) with a yaw.
+  function alignToGround(node,x,z,strength,yaw){
+    const up=BABYLON.Vector3.Up();
+    const n=BABYLON.Vector3.Lerp(up,terrainNormalAt(x,z),strength).normalize();
+    const yawQ=BABYLON.Quaternion.RotationAxis(up,yaw);
+    const axis=BABYLON.Vector3.Cross(up,n),len=axis.length();
+    node.rotationQuaternion=len<1e-4?yawQ:BABYLON.Quaternion.RotationAxis(axis.scale(1/len),Math.asin(Math.min(1,len))).multiply(yawQ);
+  }
   function getContainer(url){
     if(!assetCache.has(url)){
-      assetCache.set(url, BABYLON.SceneLoader.LoadAssetContainerAsync("", url, scene, undefined, ".glb"));
+      assetCache.set(url, loadContainerWithFallback(url));
     }
     return assetCache.get(url);
   }
+  // jsDelivr refuses some files of the (over-50MB) Quaternius repo; raw GitHub serves the same pinned commit.
+  function fallbackUrl(url){
+    const m=url.match(/^https:\/\/cdn\.jsdelivr\.net\/gh\/([^/]+)\/([^@]+)@([^/]+)\/(.+)$/);
+    return m?`https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}/${m[4]}`:null;
+  }
+  function loadContainerWithFallback(url){
+    return BABYLON.SceneLoader.LoadAssetContainerAsync("", url, scene, undefined, ".glb").catch(err=>{
+      const alt=fallbackUrl(url);
+      if(!alt)throw err;
+      return BABYLON.SceneLoader.LoadAssetContainerAsync("", alt, scene, undefined, ".glb");
+    });
+  }
   function normalizeAndPlaceInstance(entries, parent, targetHeight){
+    // Measure the model UNPARENTED at the origin. (Previously it was measured while already parented
+    // to a node placed on the terrain, so the node's world height leaked into the offset: models sank
+    // into hillsides and floated over valleys.)
     const holder = new BABYLON.TransformNode("glb-instance", scene);
-    holder.parent = parent;
     entries.rootNodes.forEach(n => { n.parent = holder; });
     holder.computeWorldMatrix(true);
     let minY = Infinity, maxY = -Infinity;
@@ -267,6 +368,7 @@
       holder.scaling.setAll(s);
       holder.position.y = -minY * s;
     }
+    holder.parent = parent;
     return holder;
   }
   function createSkyTexture(topHex, midHex, horizonHex, id){
@@ -284,45 +386,56 @@
   function createSkyPlanets(){
     skyPlanets = [];
     const others = PLANETS.map((p, idx) => ({ p, idx })).filter(x => x.p.id !== currentPlanet.id);
-    // Placed VERY far away so they shine like bright colored navigation stars from the planet surface
+    // Massive majestic neighboring planets hanging across deep space (80x larger than the ship!)
     const placements = [
-      { pos: new BABYLON.Vector3(-2300, 1550, -3400), diameter: 48 },
-      { pos: new BABYLON.Vector3(2450, 1280, -3850), diameter: 42 }
+      { pos: new BABYLON.Vector3(-2600, 1550, -4700), diameter: 960 },
+      { pos: new BABYLON.Vector3(2850, 1300, -5100), diameter: 820 }
     ];
     others.forEach(({ p, idx: planetIndex }, idx) => {
       const cfg = placements[idx];
-      const globe = BABYLON.MeshBuilder.CreateSphere(`skyPlanet-${p.id}`, { diameter: cfg.diameter, segments: 28 }, scene);
+      const globe = BABYLON.MeshBuilder.CreateSphere(`skyPlanet-${p.id}`, { diameter: cfg.diameter, segments: 48 }, scene);
       globe.parent = worldRoot;
       globe.position.copyFrom(cfg.pos);
       globe.isPickable = false;
       const pm = new BABYLON.StandardMaterial(`planetMat-${p.id}`, scene);
-      pm.diffuseTexture = new BABYLON.Texture(p.planetTex, scene);
-      pm.emissiveTexture = new BABYLON.Texture(p.planetTex, scene);
-      pm.emissiveColor = new BABYLON.Color3(0.95, 0.95, 0.95);
-      pm.specularColor = new BABYLON.Color3(0.05, 0.05, 0.05);
+      const pTex = new BABYLON.Texture(p.planetTex, scene);
+      pTex.level = 0.9;
+      pm.diffuseTexture = pTex;
+      pm.emissiveTexture = pTex;
+      pm.emissiveColor = new BABYLON.Color3(0, 0, 0); // don't wash out real 2K planet detail!
+      pm.specularColor = new BABYLON.Color3(0.06, 0.06, 0.06);
       pm.fogEnabled = false;
       globe.material = pm;
-      // Glowing star halo so it twinkles unmistakably like a colored star from afar
-      const halo = BABYLON.MeshBuilder.CreateSphere(`starHalo-${p.id}`, { diameter: cfg.diameter * 2.25, segments: 12 }, scene);
+      // Subtle glowing atmospheric limb hugging the massive world
+      const atmoRim = BABYLON.MeshBuilder.CreateSphere(`planetAtmo-${p.id}`, { diameter: cfg.diameter * 1.06, segments: 36 }, scene);
+      atmoRim.parent = globe; atmoRim.isPickable = false;
+      const arm = new BABYLON.StandardMaterial(`planetAtmoMat-${p.id}`, scene);
+      arm.emissiveColor = BABYLON.Color3.FromHexString(p.starColor || "#a8f0ff");
+      arm.diffuseColor = new BABYLON.Color3(0, 0, 0);
+      arm.disableLighting = true; arm.fogEnabled = false; arm.alpha = 0.14;
+      atmoRim.material = arm;
+      // Soft distant glow halo (fades away completely as you fly closer)
+      const halo = BABYLON.MeshBuilder.CreateSphere(`starHalo-${p.id}`, { diameter: cfg.diameter * 1.24, segments: 18 }, scene);
       halo.parent = globe; halo.isPickable = false;
       const hm = new BABYLON.StandardMaterial(`haloMat-${p.id}`, scene);
       hm.emissiveColor = BABYLON.Color3.FromHexString(p.starColor || "#a8f0ff");
-      hm.disableLighting = true; hm.fogEnabled = false; hm.alpha = 0.65;
+      hm.diffuseColor = new BABYLON.Color3(0, 0, 0);
+      hm.disableLighting = true; hm.fogEnabled = false; hm.alpha = 0.14;
       halo.material = hm;
       if (p.ring) {
-        const ring = BABYLON.MeshBuilder.CreateTorus(`ring-${p.id}`, { diameter: cfg.diameter * 1.8, thickness: 3.4, tessellation: 48 }, scene);
+        const ring = BABYLON.MeshBuilder.CreateTorus(`ring-${p.id}`, { diameter: cfg.diameter * 1.9, thickness: 48, tessellation: 72 }, scene);
         ring.parent = globe;
-        ring.scaling.y = 0.06;
+        ring.scaling.y = 0.04;
         ring.rotation.x = 0.25;
         ring.rotation.z = 0.22;
         ring.isPickable = false;
         const rm = new BABYLON.StandardMaterial(`ringMat-${p.id}`, scene);
         rm.diffuseColor = new BABYLON.Color3(0.65, 0.85, 1.0);
-        rm.emissiveColor = new BABYLON.Color3(0.45, 0.72, 0.95);
-        rm.alpha = 0.65; rm.fogEnabled = false;
+        rm.emissiveColor = new BABYLON.Color3(0.35, 0.62, 0.88);
+        rm.alpha = 0.55; rm.fogEnabled = false;
         ring.material = rm;
       }
-      skyPlanets.push({ mesh: globe, halo, haloMat: hm, planetIndex, planet: p, radius: cfg.diameter * 0.5 });
+      skyPlanets.push({ mesh: globe, mat: pm, atmoRimMat: arm, halo, haloMat: hm, ringMat: p.ring ? globe.getChildMeshes().find(m => m.name.startsWith("ring-"))?.material : null, planetIndex, planet: p, radius: cfg.diameter * 0.5 });
     });
     rebuildPlanetBeacons();
   }
@@ -364,7 +477,7 @@
     if(warpCooldown>0)warpCooldown=Math.max(0,warpCooldown-dt);
     const show=state.flying&&!state.paused&&shipRoot;
     if(!show){
-      skyPlanets.forEach(sp=>{if(sp.beacon)sp.beacon.style.display="none";if(sp.haloMat)sp.haloMat.alpha=0.72;});
+      skyPlanets.forEach(sp=>{if(sp.beacon)sp.beacon.style.display="none";if(sp.haloMat)sp.haloMat.alpha=0.14;});
       lockedPlanetTarget=null;
       return;
     }
@@ -381,9 +494,13 @@
       const dist=toPlanet.length();
       const dir=toPlanet.scale(1/Math.max(dist,0.001));
       const align=BABYLON.Vector3.Dot(fwd,dir);
-      // Fade star halo away as the player gets close so the 2K planet surface shines cleanly
-      if(sp.haloMat)sp.haloMat.alpha=Math.max(0,Math.min(0.75,(dist-550)/2200));
-      if(warpCooldown<=0&&dist<300){
+    // Fade outer glow completely away as you approach; on the surface, updateSpaceTransition drives star scale/glow
+    const spaceTNow=Math.max(0,Math.min(1,((shipRoot.position.y-heightAt(shipRoot.position.x,shipRoot.position.z))-55)/140));
+    if(sp.haloMat){
+      const approachFade=Math.max(0,Math.min(1,(dist-sp.radius-1800)/3200));
+      sp.haloMat.alpha=(spaceTNow<0.25?0.65:0.16)*approachFade;
+    }
+      if(warpCooldown<=0&&dist<sp.radius+260){
         warpByShip(sp.planetIndex);
         return;
       }
@@ -400,7 +517,7 @@
           const isLocked=isPulse||(best&&best.sp===sp&&(align>0.65||sp.planetIndex===gpsPlanetIndex));
           sp.beacon.classList.toggle("locked",!!isLocked);
           const km=(dist/100).toFixed(1);
-          sp.beacon.querySelector("small").textContent=isPulse?`${km} KM · ETA ${Math.ceil(dist/440)}S`:isLocked?`${km} KM · [H] PULSE`:`${km} KM`;
+          sp.beacon.querySelector("small").textContent=isPulse?`${km} KM · ETA ${Math.ceil(Math.max(0,dist-sp.radius-260)/520)}S`:isLocked?`${km} KM · [H] PULSE`:`${km} KM`;
         }else{
           sp.beacon.style.display="none";
         }
@@ -410,8 +527,10 @@
     const fp=$("flightPrompt");
     if(fp){
       if(shipPhys.pulseTarget){
-        const d=BABYLON.Vector3.Distance(shipRoot.position,shipPhys.pulseTarget.sp.mesh.getAbsolutePosition());
-        fp.innerHTML=`PULSE DRIVE → ${shipPhys.pulseTarget.sp.planet.name} (${(d/100).toFixed(1)} KM · ETA ${Math.ceil(d/440)}S) · <kbd>H</kbd> CANCEL`;
+        const tsp=shipPhys.pulseTarget.sp;
+        const d=BABYLON.Vector3.Distance(shipRoot.position,tsp.mesh.getAbsolutePosition());
+        const rem=Math.max(0,d-tsp.radius-260);
+        fp.innerHTML=`PULSE DRIVE → ${tsp.planet.name} (${(d/100).toFixed(1)} KM · ETA ${Math.ceil(rem/520)}S) · <kbd>H</kbd> CANCEL`;
         fp.classList.add("active");
       }else if(lockedPlanetTarget){
         fp.innerHTML=`<kbd>H</kbd> PULSE DRIVE TO ${lockedPlanetTarget.sp.planet.name} (${(lockedPlanetTarget.dist/100).toFixed(1)} KM)`;
@@ -422,15 +541,19 @@
     }
   }
   function createTerrain(){
-    const size=WORLD_SIZE, n=140, positions=[], indices=[], normals=[], uvs=[];
+    const size=WORLD_SIZE, n=TERRAIN_RES, positions=[], indices=[], normals=[], uvs=[];
+    const grid=new Float32Array((n+1)*(n+1));
     for(let iz=0;iz<=n;iz++) for(let ix=0;ix<=n;ix++){
       const x=(ix/n-.5)*size, z=(iz/n-.5)*size;
-      positions.push(x,heightAt(x,z),z); uvs.push(ix/n*48,iz/n*48);
+      const h=currentPlanet.heightFn(x,z);
+      grid[iz*(n+1)+ix]=h;
+      positions.push(x,h,z); uvs.push(ix/n*110,iz/n*110);
       if(ix<n&&iz<n){const a=iz*(n+1)+ix,b=a+1,c=a+n+1,d=c+1;indices.push(a,b,c,b,d,c);}
     }
     BABYLON.VertexData.ComputeNormals(positions,indices,normals);
     const vd=new BABYLON.VertexData(); vd.positions=positions;vd.indices=indices;vd.normals=normals;vd.uvs=uvs;
     terrain=new BABYLON.Mesh("planet-terrain",scene);vd.applyToMesh(terrain);
+    terrainGrid={planetId:currentPlanet.id,n,size,h:grid};
     terrain.parent=worldRoot;
     terrain.material=materials.ground;
     terrain.material.backFaceCulling=false;
@@ -458,15 +581,18 @@
 
     // Scattered rock placements across the giant planet (swapped for real Quaternius GLB rocks)
     const rockSpots=[];
-    for(let i=0;i<90;i++){
+    for(let i=0;i<200;i++){
       const x=(rand()-.5)*(WORLD_SIZE-240),z=(rand()-.5)*(WORLD_SIZE-240);
       if(Math.hypot(x,z)<16)continue;
+      const scale=0.8+rand()*1.4, rad=1.4+rand()*2.6;
       const root=new BABYLON.TransformNode("rock-spot",scene);
-      root.parent=worldRoot;root.position.set(x,heightAt(x,z),z);
-      root.rotation.y=rand()*Math.PI*2;
-      const fb=BABYLON.MeshBuilder.CreateIcoSphere("weathered boulder",{radius:1.4+rand()*2.6, subdivisions:1},scene);
+      root.parent=worldRoot;
+      // Seat on the lowest point of the footprint and tilt with the slope, then bed it in slightly
+      root.position.set(x,footprintMin(x,z,rad*0.8)-0.12*currentPlanet.rockHeight*scale,z);
+      alignToGround(root,x,z,0.85,rand()*Math.PI*2);
+      const fb=BABYLON.MeshBuilder.CreateIcoSphere("weathered boulder",{radius:rad, subdivisions:1},scene);
       fb.parent=root;fb.position.y=.6;fb.scaling.y=.45+rand()*.55;fb.material=materials.ground2;fb.isPickable=false;
-      rockSpots.push({root,fb,scale:0.8+rand()*1.4});
+      rockSpots.push({root,fb,scale});
     }
     return rockSpots;
   }
@@ -480,7 +606,15 @@
       state.flying=false;state.flightSpeed=0;
       $("flightHud").classList.remove("active");
     }
-    if(worldRoot){worldRoot.dispose(false,true);}
+    // Dispose the old world WITHOUT cascading material disposal: GLB instances share materials
+    // with the cached asset containers (and fallback meshes use global materials like bark),
+    // so only materials created by the previous planet load are disposed explicitly.
+    clearCombatEntities();
+    terrainGrid=null;
+    if(worldRoot){worldRoot.dispose(false,false);}
+    planetOwnedMaterials.forEach(m=>{if(!m.isDisposed?.())m.dispose(false,true);});
+    planetOwnedMaterials=[];
+    const materialsBefore=new Set(scene.materials);
     worldRoot=new BABYLON.TransformNode(`world-${p.id}`,scene);
     flora=[];fauna=[];resources=shipRoot?[shipRoot]:[];
     state.target=null;
@@ -504,7 +638,7 @@
     materials.creature=mat("creature-"+p.id,p.creature);
 
     // Deep-space Milky Way cosmos skybox (rich velvet black with subtle cosmic band)
-    spaceDome=BABYLON.MeshBuilder.CreateSphere("milkyway-space",{diameter:16000,segments:28},scene);
+    spaceDome=BABYLON.MeshBuilder.CreateSphere("milkyway-space",{diameter:32000,segments:28},scene);
     spaceDome.parent=worldRoot;
     const mwMat=new BABYLON.StandardMaterial("milkywayMat-"+p.id,scene);
     mwMat.backFaceCulling=false;mwMat.disableLighting=true;mwMat.fogEnabled=false;
@@ -517,7 +651,7 @@
     spaceDome.material=mwMat;spaceDome.isPickable=false;
 
     // Planetary atmosphere gradient sky dome (fades smoothly to transparent as ship climbs to space!)
-    atmoDome=BABYLON.MeshBuilder.CreateSphere("atmosphere",{diameter:13500,segments:24},scene);
+    atmoDome=BABYLON.MeshBuilder.CreateSphere("atmosphere",{diameter:26000,segments:24},scene);
     atmoDome.parent=worldRoot;
     atmoMat=new BABYLON.StandardMaterial("skyMat-"+p.id,scene);
     atmoMat.backFaceCulling=false;atmoMat.disableLighting=true;atmoMat.fogEnabled=false;
@@ -539,11 +673,11 @@
       star.material=spaceStarMat;star.isPickable=false;
     }
 
-    // Blazing central Sun framed cleanly in the center of the deep-space view
+    // Blazing central Sun framed far behind the colossal planets
     solarGroup=new BABYLON.TransformNode("central-sun",scene);
     solarGroup.parent=worldRoot;
-    solarGroup.position.set(0,950,-4500);
-    const sunSphere=BABYLON.MeshBuilder.CreateSphere("sun-core",{diameter:560,segments:32},scene);
+    solarGroup.position.set(0,1450,-7200);
+    const sunSphere=BABYLON.MeshBuilder.CreateSphere("sun-core",{diameter:920,segments:36},scene);
     sunSphere.parent=solarGroup;sunSphere.isPickable=false;
     const sunCoreMat=new BABYLON.StandardMaterial("sunCoreMat-"+p.id,scene);
     const sunTex=new BABYLON.Texture(TEX_BASE+"2k_sun.jpg",scene);
@@ -552,7 +686,7 @@
     sunCoreMat.disableLighting=true;sunCoreMat.fogEnabled=false;
     sunSphere.material=sunCoreMat;
     solarCoronaMats=[];
-    [{d:740,c:[1.0,0.72,0.28],a:0.42},{d:1050,c:[1.0,0.48,0.14],a:0.22},{d:1480,c:[1.0,0.36,0.1],a:0.1}].forEach((layer,idx)=>{
+    [{d:1200,c:[1.0,0.72,0.28],a:0.38},{d:1680,c:[1.0,0.48,0.14],a:0.2},{d:2320,c:[1.0,0.36,0.1],a:0.09}].forEach((layer,idx)=>{
       const shell=BABYLON.MeshBuilder.CreateSphere(`sun-corona-${idx}`,{diameter:layer.d,segments:20},scene);
       shell.parent=solarGroup;shell.isPickable=false;
       const cm=new BABYLON.StandardMaterial(`coronaMat-${p.id}-${idx}`,scene);
@@ -579,11 +713,14 @@
     createSkyPlanets();
     const rockSpots=createTerrain();
     const floraEntries=createEnvironment();
+    // Everything created synchronously above belongs to this planet and is disposed on the next load.
+    planetOwnedMaterials=scene.materials.filter(m=>!materialsBefore.has(m));
 
     // Load real CC0 Quaternius GLB trees & rocks from internet (cached)
     getContainer(p.treeUrl).then(container=>{
       if(token!==planetLoadToken)return;
       floraEntries.forEach(({root,fb,scale},i)=>{
+        if(root.isDisposed())return;
         const inst=container.instantiateModelsToScene(name=>`${p.id}-tree-${i}-${name}`,false);
         normalizeAndPlaceInstance(inst,root,p.treeHeight*scale);
         fb.dispose();
@@ -593,6 +730,7 @@
     getContainer(p.rockUrl).then(container=>{
       if(token!==planetLoadToken)return;
       rockSpots.forEach(({root,fb,scale},i)=>{
+        if(root.isDisposed())return;
         const inst=container.instantiateModelsToScene(name=>`${p.id}-rock-${i}-${name}`,false);
         normalizeAndPlaceInstance(inst,root,p.rockHeight*scale);
         fb.dispose();
@@ -618,17 +756,15 @@
       shipPhys.yawVel=0;shipPhys.pitchVel=0;shipPhys.rollVel=0;
       if(playerRoot){
         playerRoot.setEnabled(true);
-        playerRoot.position.set(0,heightAt(0,0),0);
+        playerRoot.position.set(0,walkHeight(0,0),0);
+        playerPhys.vy=0;playerPhys.knock.set(0,0,0);
         playerRoot.rotation.y=Math.PI;
         camState.yaw=Math.PI;camState.pitch=0.16;camState.radius=8.5;
         setPlayerAnim("idle",true);
       }
-      if(shipRoot){
-        shipRoot.position.set(13,heightAt(13,-12)+.25,-12);
-        shipRoot.rotation.set(0,-.65,0);
-      }
+      if(shipRoot)parkShip(13,-12,-.65);
     }
-    state.thermal=p.thermalBase;
+    spawnTimer=14; // grace period after arriving
     shipPhys.pulseTarget=null;
     if(gpsPlanetIndex===index)gpsPlanetIndex=null;
     clearWaypoint(true);
@@ -710,6 +846,8 @@
       });
       fallback.setEnabled(false);
       setPlayerAnim("idle",true);
+      const hand=(result.transformNodes||[]).find(t=>/righthand$/i.test(t.name.replace(/[^a-z]/gi,"")));
+      if(hand)attachGunToHand(hand);
       toast("EXPLORER CHARACTER ONLINE");
     }).catch(err=>{
       console.warn("Remote character GLB unavailable; using procedural fallback.",err);
@@ -722,58 +860,65 @@
   }
   function createPlant(x,z){
     const root=new BABYLON.TransformNode("biome-flora",scene);
-    root.parent=worldRoot;root.position.set(x,heightAt(x,z),z);
-    root.rotation.y=rand()*Math.PI*2;
+    root.parent=worldRoot;
+    // Trunk base sits at the lowest ground around it and slightly buried, so slopes never expose it
+    root.position.set(x,footprintMin(x,z,0.9)-0.35,z);
+    alignToGround(root,x,z,0.12,rand()*Math.PI*2);
     const fb=new BABYLON.TransformNode("flora-fallback",scene);fb.parent=root;
     const stem=BABYLON.MeshBuilder.CreateCylinder("stem",{height:2.4,diameterTop:.08,diameterBottom:.18,tessellation:7},scene);
     stem.parent=fb;stem.position.y=1.2;stem.material=materials.bark;
-    for(let j=0;j<5;j++){
-      const leaf=BABYLON.MeshBuilder.CreateSphere("fern frond",{diameter:1,segments:6},scene);
-      leaf.parent=fb;leaf.scaling.set(.24,.75,.2);leaf.position.set(Math.sin(j*1.25)*.55,1+j*.2,Math.cos(j*1.25)*.5);leaf.rotation.z=(j-2)*.4;leaf.material=materials.plant;
-    }
-    const bloom=BABYLON.MeshBuilder.CreateSphere("spore bloom",{diameter:.52,segments:8},scene);
-    bloom.parent=fb;bloom.position.y=2.45;bloom.material=materials.flower;
-    root.metadata={kind:"flora",name:currentPlanet.floraName,scanned:false};
+    const canopy=BABYLON.MeshBuilder.CreateSphere("fern canopy",{diameter:1.3,segments:6},scene);
+    canopy.parent=fb;canopy.scaling.set(1,.7,1);canopy.position.y=1.9;canopy.material=materials.plant;
+    root.metadata={kind:"flora",name:currentPlanet.floraName,scanned:false,harvestable:true};
     flora.push(root);
     return {root,fb,scale:0.75+rand()*0.6};
   }
   function createCrystal(x,z){
     const root=new BABYLON.TransformNode("mineral-deposit",scene);
-    root.parent=worldRoot;root.position.set(x,heightAt(x,z),z);
+    root.parent=worldRoot;root.position.set(x,footprintMin(x,z,0.7)-0.15,z);
+    alignToGround(root,x,z,0.55,0);
+    const shards=[];
     for(let j=0;j<3;j++){
       const c=BABYLON.MeshBuilder.CreatePolyhedron("mineral shard",{type:1,size:1},scene);
-      c.parent=root;c.scaling.set(.35+rand()*.35,1+rand()*1.2,.35+rand()*.35);
-      c.position.set((rand()-.5)*.8,c.scaling.y*.55,(rand()-.5)*.8);c.rotation.z=(rand()-.5)*.35;c.material=materials.crystal;
+      c.scaling.set(.35+rand()*.35,1+rand()*1.2,.35+rand()*.35);
+      c.position.set((rand()-.5)*.8,c.scaling.y*.55,(rand()-.5)*.8);c.rotation.z=(rand()-.5)*.35;
+      shards.push(c);
     }
+    const merged=BABYLON.Mesh.MergeMeshes(shards,true,true);
+    if(merged){merged.parent=root;merged.material=materials.crystal;merged.isPickable=false;}
     root.metadata={kind:"mineral",name:currentPlanet.mineralName,scanned:false,collectible:true};
     resources.push(root);
   }
   function createCreature(x,z){
     const root=new BABYLON.TransformNode("planet-fauna",scene);
-    root.parent=worldRoot;root.position.set(x,heightAt(x,z),z);
+    root.parent=worldRoot;root.position.set(x,walkHeight(x,z),z);
+    const parts=[],eyes=[];
     const body=BABYLON.MeshBuilder.CreateSphere("grazer body",{diameter:1.2,segments:10},scene);
-    body.parent=root;body.scaling.set(1.1,.7,.8);body.position.y=.85;body.material=materials.creature;
+    body.scaling.set(1.1,.7,.8);body.position.y=.85;parts.push(body);
     const head=BABYLON.MeshBuilder.CreateSphere("grazer head",{diameter:.58,segments:8},scene);
-    head.parent=root;head.position.set(0,1.1,.65);head.material=materials.creature;
+    head.position.set(0,1.1,.65);parts.push(head);
     for(let k of [-1,1]){
-      const eye=BABYLON.MeshBuilder.CreateSphere("eye",{diameter:.12,segments:6},scene);eye.parent=root;eye.position.set(k*.2,1.2,.9);eye.material=materials.eye;
-      for(let j=0;j<2;j++){const leg=BABYLON.MeshBuilder.CreateCylinder("limb",{height:.65,diameter:.12},scene);leg.parent=root;leg.position.set(k*.36,.36,(j-.5)*.6);leg.rotation.z=k*.12;leg.material=materials.creature;}
+      const eye=BABYLON.MeshBuilder.CreateSphere("eye",{diameter:.12,segments:6},scene);eye.position.set(k*.2,1.2,.9);eyes.push(eye);
+      for(let j=0;j<2;j++){const leg=BABYLON.MeshBuilder.CreateCylinder("limb",{height:.65,diameter:.12},scene);leg.position.set(k*.36,.36,(j-.5)*.6);leg.rotation.z=k*.12;parts.push(leg);}
     }
+    const bm=BABYLON.Mesh.MergeMeshes(parts,true,true);if(bm){bm.parent=root;bm.material=materials.creature;bm.isPickable=false;}
+    const em=BABYLON.Mesh.MergeMeshes(eyes,true,true);if(em){em.parent=root;em.material=materials.eye;em.isPickable=false;}
     root.metadata={kind:"fauna",name:currentPlanet.faunaName,scanned:false};fauna.push(root);
   }
   function createEnvironment(){
     const floraEntries=[];
-    for(let i=0;i<95;i++){let a=rand()*Math.PI*2,r=20+rand()*860;floraEntries.push(createPlant(Math.cos(a)*r,Math.sin(a)*r));}
+    const R=MAP_HALF-160;
+    for(let i=0;i<214;i++){let a=rand()*Math.PI*2,r=20+Math.sqrt(rand())*R;floraEntries.push(createPlant(Math.cos(a)*r,Math.sin(a)*r));}
     // Guarantee scenic nearby landmarks around landing zone
     for(let i=0;i<6;i++){let a=rand()*Math.PI*2,r=18+rand()*34;floraEntries.push(createPlant(Math.cos(a)*r,Math.sin(a)*r));}
-    for(let i=0;i<50;i++){let a=rand()*Math.PI*2,r=12+rand()*820;createCrystal(Math.cos(a)*r,Math.sin(a)*r);}
+    for(let i=0;i<116;i++){let a=rand()*Math.PI*2,r=12+Math.sqrt(rand())*R;createCrystal(Math.cos(a)*r,Math.sin(a)*r);}
     for(let i=0;i<4;i++){let a=rand()*Math.PI*2,r=12+rand()*26;createCrystal(Math.cos(a)*r,Math.sin(a)*r);}
-    for(let i=0;i<20;i++){let a=rand()*Math.PI*2,r=30+rand()*450;createCreature(Math.cos(a)*r,Math.sin(a)*r);}
+    for(let i=0;i<36;i++){let a=rand()*Math.PI*2,r=30+Math.sqrt(rand())*1500;createCreature(Math.cos(a)*r,Math.sin(a)*r);}
     return floraEntries;
   }
   function createShip(){
     shipRoot=new BABYLON.TransformNode("ranger ship",scene);
-    shipRoot.position.set(13,heightAt(13,-12)+.25,-12);
+    shipRoot.position.set(13,heightAt(13,-12)+1.45,-12);
     shipRoot.rotation.y=-.65;
     shipRoot.metadata={kind:"ship",name:"Ranger-class Surveyor"};
     resources.push(shipRoot);
@@ -869,6 +1014,22 @@
     dustRing.scaling.y=0.22;dustRing.material=dustMat;dustRing.isPickable=false;
     dustRing.setEnabled(false);
   }
+  // Landed attitude from the 4 landing-gear feet: height + pitch/roll so the hull follows the slope.
+  function shipGroundPose(x,z,yaw){
+    const c=Math.cos(yaw),s=Math.sin(yaw);
+    const at=(lx,lz)=>heightAt(x+lx*c+lz*s,z-lx*s+lz*c);
+    const FL=at(-1.65,1.3),FR=at(1.65,1.3),BL=at(-1.65,-1.55),BR=at(1.65,-1.55);
+    return {
+      y:Math.max((FL+FR+BL+BR)/4,heightAt(x,z))+1.45,
+      pitch:-Math.atan2((FL+FR)/2-(BL+BR)/2,2.85),
+      roll:Math.atan2((FR+BR)/2-(FL+BL)/2,3.3)
+    };
+  }
+  function parkShip(x,z,yaw){
+    const pose=shipGroundPose(x,z,yaw);
+    shipRoot.position.set(x,pose.y,z);
+    shipRoot.rotation.set(pose.pitch,yaw,pose.roll);
+  }
   function terrainNormalAt(x,z){
     const e=0.6;
     const hL=heightAt(x-e,z),hR=heightAt(x+e,z);
@@ -942,6 +1103,7 @@
     keys[e.code]=true;
     if(["Space","ArrowUp","ArrowDown"].includes(e.code))e.preventDefault();
     if(e.repeat)return;
+    if(state.dead&&e.code!=="Escape")return;
     if(e.code==="KeyE"&&!state.flying)scanTarget();
     if(e.code==="KeyF"){if(state.flying)firePlasmaCannons();else collectTarget();}
     if(e.code==="KeyG")toggleFlight();
@@ -973,15 +1135,12 @@
     shipPhys.autoLanding=false;shipPhys.touchdownTimer=-1;
     shipPhys.vel.set(0,0,0);shipPhys.yawVel=0;shipPhys.pitchVel=0;shipPhys.rollVel=0;
     shipPhys.boosting=false;shipPhys.braking=false;
-    const groundY=heightAt(shipRoot.position.x,shipRoot.position.z);
-    shipRoot.position.y=groundY+1.45;
-    const n=terrainNormalAt(shipRoot.position.x,shipRoot.position.z);
-    shipRoot.rotation.x=Math.atan2(n.z,n.y)*0.5;
-    shipRoot.rotation.z=-Math.atan2(n.x,n.y)*0.5;
+    parkShip(shipRoot.position.x,shipRoot.position.z,shipRoot.rotation.y);
     playerRoot.setEnabled(true);
+    playerPhys.vy=0;playerPhys.knock.set(0,0,0);
     const sideX=Math.cos(shipRoot.rotation.y)*5.5,sideZ=-Math.sin(shipRoot.rotation.y)*5.5;
     playerRoot.position.set(shipRoot.position.x+sideX,0,shipRoot.position.z+sideZ);
-    playerRoot.position.y=heightAt(playerRoot.position.x,playerRoot.position.z);
+    playerRoot.position.y=walkHeight(playerRoot.position.x,playerRoot.position.z);
     playerRoot.rotation.y=shipRoot.rotation.y;
     camState.yaw=shipRoot.rotation.y;camState.pitch=0.16;camState.radius=8.5;
     setPlayerAnim("idle",true);
@@ -1049,7 +1208,8 @@
     [-1.8,1.8].forEach(offset=>{
       const bolt=BABYLON.MeshBuilder.CreateCylinder("plasma-bolt",{height:2.4,diameter:0.22,tessellation:6},scene);
       bolt.material=boltMat;
-      bolt.position.copyFrom(shipRoot.position.add(fwd.scale(3.4)).add(right.scale(offset)));
+      bolt.position.copyFrom(shipRoot.position.add(fwd.scale(5.4)).add(right.scale(offset)));
+      bolt.position.y+=0.85;
       bolt.rotation.x=pitch+Math.PI/2;
       bolt.rotation.y=yaw;
       bolt.isPickable=false;
@@ -1062,15 +1222,18 @@
       b.life-=dt;
       b.mesh.position.addInPlace(b.vel.scale(dt));
       let hit=false;
-      for(let j=resources.length-1;j>=0;j--){
+      for(const m of monsters){
+        if(m.dead)continue;
+        if(BABYLON.Vector3.Distance(b.mesh.position,monsterCenter(m))<m.radius+1.2){
+          damageMonster(m,45,b.vel.normalizeToNew().scale(1400));
+          spawnSpark(b.mesh.position,"#4ff0ff");hit=true;break;
+        }
+      }
+      if(!hit)for(let j=resources.length-1;j>=0;j--){
         const r=resources[j];
         if(!r.metadata?.collectible||r.isDisposed())continue;
         if(BABYLON.Vector3.Distance(b.mesh.position,r.position)<3.6){
-          state.inventory["Ferrite Dust"]+=3;state.ferrite+=3;
-          r.dispose();resources.splice(j,1);
-          updateObjective();
-          $("mineralCount").textContent=`${resources.filter(x=>x.metadata?.collectible).length} deposits nearby`;
-          toast("MINERAL MINED BY SHIP CANNON — +3 FERRITE DUST");
+          mineDeposit(r,"MINERAL MINED BY SHIP CANNON — +3 FERRITE DUST");
           hit=true;break;
         }
       }
@@ -1095,16 +1258,17 @@
       const dir=toDest.scale(1/Math.max(dist,0.001));
       const targetYaw=Math.atan2(dir.x,dir.z);
       const targetPitch=-Math.asin(Math.max(-0.9,Math.min(0.9,dir.y)));
-      shipRoot.rotation.y=BABYLON.Scalar.Lerp(shipRoot.rotation.y,targetYaw,Math.min(1,dt*4.5));
+      // Turn via the shortest arc (avoids a near-360° spin when crossing ±PI)
+      shipRoot.rotation.y+=angleDelta(shipRoot.rotation.y,targetYaw)*Math.min(1,dt*4.5);
       shipRoot.rotation.x=BABYLON.Scalar.Lerp(shipRoot.rotation.x,targetPitch,Math.min(1,dt*4.5));
       shipRoot.rotation.z=BABYLON.Scalar.Lerp(shipRoot.rotation.z,0,Math.min(1,dt*4.0));
       shipPhys.boosting=true;shipPhys.braking=false;
-      const pulseSpeed=440;
+      const pulseSpeed=520;
       shipPhys.vel.copyFrom(dir.scale(pulseSpeed));
       shipRoot.position.addInPlace(shipPhys.vel.scale(dt));
       state.flightSpeed=pulseSpeed/60;
       if(keys.KeyX){shipPhys.pulseTarget=null;toast("PULSE DRIVE DISENGAGED");}
-      if(dist<300){warpByShip(sp.planetIndex);return;}
+      if(dist<sp.radius+260){warpByShip(sp.planetIndex);return;}
     }else if(shipPhys.autoLanding){
       // Autonomous precision vertical landing sequence with terrain slope alignment
       shipPhys.boosting=false;shipPhys.braking=true;
@@ -1113,12 +1277,11 @@
       // Keep inside safe terrain perimeter during autoland
       shipRoot.position.x=Math.max(-FLIGHT_BOUND,Math.min(FLIGHT_BOUND,shipRoot.position.x));
       shipRoot.position.z=Math.max(-FLIGHT_BOUND,Math.min(FLIGHT_BOUND,shipRoot.position.z));
-      const targetPitch=Math.atan2(nNow.z,nNow.y)*0.5;
-      const targetRoll=-Math.atan2(nNow.x,nNow.y)*0.5;
-      shipRoot.rotation.x=BABYLON.Scalar.Lerp(shipRoot.rotation.x,targetPitch,Math.min(1,dt*3.5));
-      shipRoot.rotation.z=BABYLON.Scalar.Lerp(shipRoot.rotation.z,targetRoll,Math.min(1,dt*3.5));
+      const pose=shipGroundPose(shipRoot.position.x,shipRoot.position.z,shipRoot.rotation.y);
+      shipRoot.rotation.x=BABYLON.Scalar.Lerp(shipRoot.rotation.x,pose.pitch,Math.min(1,dt*3.5));
+      shipRoot.rotation.z=BABYLON.Scalar.Lerp(shipRoot.rotation.z,pose.roll,Math.min(1,dt*3.5));
 
-      const flareY=gNow+1.45;
+      const flareY=pose.y;
       const distY=shipRoot.position.y-flareY;
       if(distY>0.12&&shipPhys.touchdownTimer<0){
         const targetVy=distY>6?-8.5:distY>2.2?-3.8:-1.4;
@@ -1264,10 +1427,17 @@
     if($("flightHeading"))$("flightHeading").textContent=`HDG ${String(Math.round(hdg)).padStart(3,"0")}°`;
     if($("boostBar"))$("boostBar").style.width=`${shipPhys.boostEnergy}%`;
     if($("flightMode"))$("flightMode").textContent=`${shipPhys.autoLevel?"STAB":"FREE"} · ${SHIP_CAM_NAMES[shipPhys.camMode]} · ${gearLabel}`;
+    if($("miniVel"))$("miniVel").textContent=`${Math.round(spd*14)} KM/H`;
+    if($("miniAlt"))$("miniAlt").textContent=`${alt.toFixed(0)} M`;
+    if($("miniVS"))$("miniVS").textContent=`${vsSign}${vSpeed.toFixed(1)}`;
+    if($("miniHdg"))$("miniHdg").textContent=`${String(Math.round(hdg)).padStart(3,"0")}°`;
+    if($("miniBoost"))$("miniBoost").textContent=`${Math.round(shipPhys.boostEnergy)}%`;
+    if($("miniMode"))$("miniMode").textContent=`${shipPhys.autoLevel?"STAB":"FREE"} · ${gearLabel}`;
+    updateCockpitUI(spd,alt,vSpeed,hdg,gearLabel);
   }
 
   function movePlayer(dt){
-    if(state.paused)return;
+    if(state.paused||state.dead)return;
     const forward = new BABYLON.Vector3(Math.sin(camState.yaw), 0, Math.cos(camState.yaw));
     const right = new BABYLON.Vector3(forward.z, 0, -forward.x);
     let move=BABYLON.Vector3.Zero();
@@ -1277,24 +1447,44 @@
     if(keys.KeyA||keys.ArrowLeft)move.subtractInPlace(right);
     if(move.lengthSquared()>0){
       move.normalize();const sprint=keys.ShiftLeft||keys.ShiftRight?1.7:1;
-      const nextX = playerRoot.position.x + move.x * state.playerSpeed * sprint * dt * 60;
-      const nextZ = playerRoot.position.z + move.z * state.playerSpeed * sprint * dt * 60;
+      const airControl=playerPhys.grounded?1:0.55;
+      const step=state.playerSpeed*sprint*dt*60*airControl;
+      const nextX = playerRoot.position.x + move.x * step;
+      const nextZ = playerRoot.position.z + move.z * step;
       if (Number.isFinite(nextX) && Number.isFinite(nextZ)) {
         playerRoot.position.x = nextX;
         playerRoot.position.z = nextZ;
         playerRoot.rotation.y=Math.atan2(move.x,move.z);
       }
-      if(keys.ShiftLeft||keys.ShiftRight)state.oxygen=Math.max(0,state.oxygen-.015*dt);
-      setPlayerAnim(keys.ShiftLeft||keys.ShiftRight?"run":"walk");
+      playerPhys.sprinting=sprint>1;
+      setPlayerAnim(sprint>1?"run":"walk");
     }else{
+      playerPhys.sprinting=false;
       setPlayerAnim("idle");
     }
-    const ground=heightAt(playerRoot.position.x,playerRoot.position.z);
-    playerRoot.position.y=BABYLON.Scalar.Lerp(playerRoot.position.y,ground,.25);
-    if(keys.Space&&Math.abs(playerRoot.position.y-ground)<.1)playerRoot.position.y+=.12;
+    if(weaponState.aimHold>0)playerRoot.rotation.y=camState.yaw; // face where you shoot
+    // Knockback momentum (from monster hits / blasts), with ground friction
+    playerRoot.position.x+=playerPhys.knock.x*dt;
+    playerRoot.position.z+=playerPhys.knock.z*dt;
+    playerPhys.knock.scaleInPlace(Math.exp(-(playerPhys.grounded?7:0.8)*dt));
+    // Vertical physics with this planet's gravity: jump height really differs per world
+    const g=planetG();
+    const ground=walkHeight(playerRoot.position.x,playerRoot.position.z);
+    if(keys.Space&&playerPhys.grounded){playerPhys.vy=5.4;playerPhys.grounded=false;}
+    playerPhys.vy-=g*dt;
+    playerRoot.position.y+=playerPhys.vy*dt;
+    if(playerRoot.position.y<=ground){
+      const impact=-playerPhys.vy;
+      if(impact>12)damagePlayer((impact-12)*7,"IMPACT TRAUMA");
+      playerRoot.position.y=ground;playerPhys.vy=0;playerPhys.grounded=true;
+    }else if(playerPhys.grounded&&playerRoot.position.y-ground<0.6&&playerPhys.vy<=0){
+      playerRoot.position.y=ground;playerPhys.vy=0; // stick to the ground walking downhill
+    }else{
+      playerPhys.grounded=false;
+    }
   }
   function nearestTarget(){
-    let all=[...resources.filter(o=>o.metadata?.kind!=="ship"),...flora,...fauna];
+    let all=[...resources.filter(o=>o.metadata?.kind!=="ship"),...flora,...fauna,...monsters.filter(m=>!m.dead).map(m=>m.root)];
     let best=null,dist=12;
     for(const o of all){if(o.isDisposed())continue;const d=BABYLON.Vector3.Distance(playerRoot.position,o.position);if(d<dist){dist=d;best=o;}}
     return best;
@@ -1303,7 +1493,9 @@
     if(state.flying){state.target=null;$("interaction").classList.remove("active");$("scanInteraction").classList.remove("active");return;}
     state.target=nearestTarget();
     const t=state.target, collect=$("interaction"),scan=$("scanInteraction");
-    collect.classList.toggle("active",!!t&&t.metadata?.collectible);
+    const canCollect=!!t&&(t.metadata?.collectible||t.metadata?.harvestable);
+    collect.classList.toggle("active",canCollect);
+    if(canCollect)collect.querySelector("span").textContent=t.metadata.harvestable?"HARVEST CARBON":"COLLECT RESOURCE";
     scan.classList.toggle("active",!!t);
     $("scannerHint").textContent=t?`${t.metadata?.name||"Unknown"} detected. Press E to analyse.`:"Aim at a nearby lifeform or mineral and press E to analyse.";
     $("scannerState").textContent=t?"TARGET LOCK":"STANDBY";
@@ -1322,27 +1514,54 @@
     updateTarget();
   }
   function collectTarget(){
-    const t=state.target;if(!t||!t.metadata?.collectible){toast("NO COLLECTIBLE RESOURCE IN RANGE");return;}
-    state.inventory["Ferrite Dust"]+=3;state.ferrite+=3;
+    const t=state.target;
+    if(t&&t.metadata?.harvestable&&!t.isDisposed()){
+      state.inventory["Carbon"]+=2;state.carbon+=2;state.stats.carbon+=2;
+      t.dispose();flora=flora.filter(x=>x!==t);
+      updateObjective();toast("+2 CARBON HARVESTED");updateTarget();return;
+    }
+    if(!t||!t.metadata?.collectible){toast("NO COLLECTIBLE RESOURCE IN RANGE");return;}
+    mineDeposit(t,"+3 FERRITE DUST ACQUIRED");
+  }
+  function mineDeposit(t,msg){
+    state.inventory["Ferrite Dust"]+=3;state.ferrite+=3;state.stats.ferrite+=3;
     t.dispose();resources=resources.filter(x=>x!==t);
     $("mineralCount").textContent=`${resources.filter(x=>x.metadata?.collectible).length} deposits nearby`;
-    updateObjective();toast("+3 FERRITE DUST ACQUIRED");
+    updateObjective();if(msg)toast(msg);
   }
+  const DIRECTIVES=[
+    {title:"THE QUIET<br>FRONTIER",text:"Survey the surface. Recover ferrite (F at mineral deposits) to restore your scanner relay.",goal:3,label:"FERRITE COLLECTED",value:()=>state.stats.ferrite},
+    {title:"ORGANIC<br>RESERVES",text:"Harvest flora (F near plants) for carbon. Carbon feeds O₂ canisters and med injectors.",goal:4,label:"CARBON HARVESTED",value:()=>state.stats.carbon},
+    {title:"HOSTILE<br>BIOME",text:"Predators emerge from the wilds. Eliminate 5 hostiles (RMB / T to fire).",goal:5,label:"HOSTILES ELIMINATED",value:()=>state.stats.kills},
+    {title:"SYSTEM<br>SURVEYOR",text:"Fly the Ranger to every world of the Lysara system.",goal:3,label:"WORLDS VISITED",value:()=>state.visitedPlanets.size}
+  ];
   function updateObjective(){
-    const n=Math.min(state.ferrite,3);$("objectiveFill").style.width=`${n/3*100}%`;
-    $("objectiveText").textContent=`${n} / 3 FERRITE COLLECTED`;
-    if(n>=3){$("objectiveText").textContent="RELAY REPAIR MATERIALS SECURED";$("scannerHint").textContent="Directive complete. Open Craft to fabricate an Ion Battery.";}
+    let d=DIRECTIVES[state.directive];
+    while(d&&d.value()>=d.goal&&state.directive<DIRECTIVES.length-1){
+      state.directive++;d=DIRECTIVES[state.directive];
+      toast(`DIRECTIVE COMPLETE — NEW: ${d.title.replace("<br>"," ")}`);
+    }
+    const n=Math.min(d.value(),d.goal);
+    $("objectiveTitle").innerHTML=d.title;$("objectiveDesc").textContent=d.text;
+    $("objectiveStep").textContent=`${String(state.directive+1).padStart(2,"0")} / ${String(DIRECTIVES.length).padStart(2,"0")}`;
+    $("objectiveFill").style.width=`${n/d.goal*100}%`;
+    $("objectiveText").textContent=n>=d.goal?"ALL DIRECTIVES COMPLETE — FREE ROAM":`${n} / ${d.goal} ${d.label}`;
   }
   function update(){
     if(state.paused)return;
     const dt=Math.min(Math.max(engine.getDeltaTime()/1000,0),0.1);
     time+=dt;if(state.flying)moveShip(dt);else movePlayer(dt);
+    updateWeapons(dt);
     updateCamera(dt);
-    // Mild environmental drain keeps survival visible without punishing the first minute.
-    state.oxygen=Math.max(0,state.oxygen-.018*dt);
-    state.thermal=Math.max(35,currentPlanet.thermalBase-Math.max(0,Math.sin(time*.08))*currentPlanet.thermalDrain);
-    $("healthBar").style.width=state.health+"%";$("oxygenBar").style.width=state.oxygen+"%";$("thermalBar").style.width=state.thermal+"%";
-    $("healthValue").textContent=Math.round(state.health);$("oxygenValue").textContent=Math.round(state.oxygen);$("thermalValue").textContent=Math.round(state.thermal);
+    updateProjectiles(dt);
+    updateMonsters(dt);
+    updateSpawner(dt);
+    updatePickups(dt);
+    updateFX(dt);
+    updateSurvival(dt);
+    const shell=$("game-shell");
+    shell.classList.toggle("flying",!!state.flying);
+    shell.classList.toggle("cam-cockpit",!!state.flying&&shipPhys.camMode===1);
     const pos=state.flying&&shipRoot?shipRoot.position:playerRoot.position;
     $("coords").textContent=`X ${pos.x>=0?"+":""}${pos.x.toFixed(1)} / Z ${pos.z>=0?"+":""}${pos.z.toFixed(1)}`;
     skyPlanets.forEach((sp,i)=>{sp.mesh.rotation.y+=dt*(0.03+i*0.012);});
@@ -1357,10 +1576,10 @@
       if(openSystemCanvasRef)drawSystemMap(openSystemCanvasRef);
     }
     if(basinMat&&currentPlanet.basin==="lava"){const glow=0.72+Math.sin(time*1.6)*0.15;basinMat.emissiveColor.set(0.85*glow,0.22*glow,0.04*glow);}
-    resources.forEach(o=>{if(o.metadata?.kind==="mineral")o.rotation.y+=dt*.15;});
-    flora.forEach((o,i)=>{o.rotation.z=Math.sin(time*.6+i)*.015;});
-    fauna.forEach((o,i)=>{o.position.x+=Math.sin(time*.25+i)*dt*.08;o.position.z+=Math.cos(time*.2+i)*dt*.08;o.position.y=heightAt(o.position.x,o.position.z);});
-    if(!state.flying&&Math.floor(time*2)%2===0){
+    fauna.forEach((o,i)=>{o.position.x+=Math.sin(time*.25+i)*dt*.08;o.position.z+=Math.cos(time*.2+i)*dt*.08;o.position.y=walkHeight(o.position.x,o.position.z);});
+    targetScanTimer-=dt;
+    if(!state.flying&&!state.dead&&targetScanTimer<=0){
+      targetScanTimer=0.2; // ~5 Hz target/prompt refresh instead of every frame
       updateTarget();
       const nearShip=BABYLON.Vector3.Distance(playerRoot.position,shipRoot.position)<23;
       const fp=$("flightPrompt");
@@ -1374,7 +1593,7 @@
 
   function getTerrainMapCanvas(planet){
     if(terrainMapCache.has(planet.id))return terrainMapCache.get(planet.id);
-    const size=160,c=document.createElement("canvas");c.width=size;c.height=size;
+    const size=192,c=document.createElement("canvas");c.width=size;c.height=size;
     const ctx=c.getContext("2d"),img=ctx.createImageData(size,size);
     const base=BABYLON.Color3.FromHexString(planet.ground);
     for(let py=0;py<size;py++)for(let px=0;px<size;px++){
@@ -1454,11 +1673,24 @@
     scene.fogDensity=currentPlanet.fogDensity*(1-spaceT);
     // Brighten twinkling stars in space
     if(spaceStarMat)spaceStarMat.alpha=0.14+spaceT*0.86;
-    // Rotate blazing central sun & gently pulse corona
+    // On the surface: neighbor planets & sun appear tiny and subtle (like distant stars/moons)
+    // In orbit/deep space: smoothly swell to colossal majestic 1.0x worlds dwarfing the ship!
+    const ease=spaceT*spaceT*(3-2*spaceT);
+    const planetScale=0.055+ease*0.945;
+    skyPlanets.forEach(sp=>{
+      sp.mesh.scaling.setAll(planetScale);
+      if(sp.mat)sp.mat.alpha=0.45+ease*0.55;
+      if(sp.atmoRimMat)sp.atmoRimMat.alpha=0.05+ease*0.11;
+      if(sp.ringMat)sp.ringMat.alpha=ease*0.55; // rings emerge smoothly in orbit/space
+      if(!state.flying&&sp.haloMat)sp.haloMat.alpha=0.65;
+    });
+    // Scale the blazing central sun too (modest daylight sun on surface -> giant solar star in space)
     if(solarGroup){
+      const sunScale=0.16+ease*0.84;
+      solarGroup.scaling.setAll(sunScale);
       solarGroup.rotation.y+=dt*0.04;
       solarCoronaMats.forEach(({mat:cm,base},i)=>{
-        cm.alpha=base*(0.35+spaceT*0.85)*(0.9+Math.sin(time*(1.4+i*0.5))*0.1);
+        cm.alpha=base*(0.28+ease*0.9)*(0.9+Math.sin(time*(1.4+i*0.5))*0.1);
       });
     }
     // Slowly tumble orbital asteroids
@@ -1624,7 +1856,7 @@
 
     // Grid overlay
     ctx.strokeStyle="rgba(220,245,240,0.16)";ctx.lineWidth=1;
-    [-1000,-500,0,500,1000].forEach(v=>{
+    [-2000,-1000,0,1000,2000].forEach(v=>{
       const [gx]=toPx(v,0);const [,gy]=toPx(0,v);
       ctx.beginPath();ctx.moveTo(gx,0);ctx.lineTo(gx,H);ctx.moveTo(0,gy);ctx.lineTo(W,gy);ctx.stroke();
     });
@@ -1732,6 +1964,120 @@
       canvasEl._planetNodes.push({x:np.x,y:np.y,r:o.r+12,index:i});
     });
   }
+  function updateCockpitUI(spd,alt,vSpeed,hdg,gearLabel){
+    if(shipPhys.camMode!==1)return;
+    const elVel=$("cpVel"),elAlt=$("cpAlt"),elHdg=$("cpHdg"),elVS=$("cpVS"),elNeedle=$("cpVSNeedle");
+    if(elVel)elVel.textContent=`${Math.round(spd*14)} KM/H`;
+    if(elAlt)elAlt.textContent=`${alt.toFixed(0)} M`;
+    if(elHdg)elHdg.textContent=`HDG ${String(Math.round(hdg)).padStart(3,"0")}°`;
+    if(elVS)elVS.textContent=`${vSpeed>=0?"+":""}${vSpeed.toFixed(1)}`;
+    if(elNeedle)elNeedle.style.bottom=`${clamp(50+vSpeed*1.6,6,94)}%`;
+    if($("cpBoostBar"))$("cpBoostBar").style.width=`${shipPhys.boostEnergy}%`;
+    if($("cpBoostPct"))$("cpBoostPct").textContent=`${Math.round(shipPhys.boostEnergy)}%`;
+    if($("cpShieldBar"))$("cpShieldBar").style.width=`${shipPhys.shields}%`;
+    if($("cpLifeBar"))$("cpLifeBar").style.width=`${state.oxygen}%`;
+    if($("cpEngineBar"))$("cpEngineBar").style.width=`${clamp(35+spd*0.9+(shipPhys.boosting?25:0),20,100)}%`;
+
+    // Overhead Attitude / Horizon sphere + Power Distribution pod + Sub-screens
+    const pitchDeg=Math.round(-shipRoot.rotation.x*180/Math.PI);
+    const rollDeg=Math.round(-shipRoot.rotation.z*180/Math.PI);
+    if($("cpPitchDeg"))$("cpPitchDeg").textContent=`${pitchDeg>=0?"+":""}${pitchDeg}°`;
+    if($("cpRollDeg"))$("cpRollDeg").textContent=`${rollDeg}°`;
+    if($("cpHorizon"))$("cpHorizon").style.transform=`rotate(${rollDeg}deg) translateY(${clamp(pitchDeg*0.8,-22,22)}px)`;
+    if($("cpPwrReac"))$("cpPwrReac").style.width=`${clamp(82+Math.sin(time*1.3)*8,60,100)}%`;
+    if($("cpPwrThr"))$("cpPwrThr").style.width=`${clamp(28+spd*0.95+(shipPhys.boosting?35:0),20,100)}%`;
+    if($("cpPwrSys"))$("cpPwrSys").style.width=`${clamp(70+state.oxygen*0.25,20,100)}%`;
+    if($("cpPwrShd"))$("cpPwrShd").style.width=`${shipPhys.shields}%`;
+    if($("cpSubO2"))$("cpSubO2").textContent=Math.round(state.oxygen);
+    if($("cpSubTh"))$("cpSubTh").textContent=Math.round(state.thermal);
+    if($("cpSubHp"))$("cpSubHp").textContent=Math.round(state.health);
+    if($("cpSubGear"))$("cpSubGear").textContent=gearLabel;
+    if($("cpSubMode"))$("cpSubMode").textContent=shipPhys.autoLevel?"STAB":"FREE";
+    if($("cpSubPlanet"))$("cpSubPlanet").textContent=currentPlanet.name;
+
+    // Compass ribbon text
+    const dirs=["N","NE","E","SE","S","SW","W","NW"];
+    const step=Math.round(hdg/45)%8;
+    const tape=[];
+    for(let k=-2;k<=2;k++)tape.push(dirs[(step+k+8)%8]);
+    if($("cpCompassTape"))$("cpCompassTape").textContent=tape.join(" · · ");
+
+    // GPS target screen
+    const tgt=getActiveGPSTarget();
+    if(tgt&&$("cpTarget")&&$("cpDist")){
+      const pos=shipRoot.position;
+      const d=tgt.isPlanet?Math.hypot(tgt.x-pos.x,(tgt.y||0)-pos.y,tgt.z-pos.z):Math.hypot(tgt.x-pos.x,tgt.z-pos.z);
+      $("cpTarget").textContent=tgt.label;
+      $("cpDist").textContent=d>=1000?`${(d/100).toFixed(1)} KM`:`${Math.round(d)} M`;
+    }
+
+    // Animated steering yoke (rotates with yaw/roll, dips/lifts with pitch)
+    const yoke=$("cpYoke");
+    if(yoke){
+      const rollDeg=clamp(-shipRoot.rotation.z*58-shipPhys.yawVel*22,-42,42);
+      const pitchPx=clamp(shipRoot.rotation.x*26,-16,18);
+      yoke.style.transform=`translateY(${pitchPx.toFixed(1)}px) rotate(${rollDeg.toFixed(1)}deg)`;
+    }
+    // Animated throttle lever (slides forward on W/boost, pulls back on S/brake)
+    const th=$("cpThrottle");
+    if(th){
+      const thr=shipPhys.braking?14:keys.KeyS?22:clamp(36+(spd/78)*50+(shipPhys.boosting?12:0),18,86);
+      th.style.bottom=`${thr.toFixed(1)}%`;
+    }
+    // Subtle inertia sway on the whole cockpit rig
+    const rig=$("cpRig");
+    if(rig){
+      const sx=clamp(-shipPhys.yawVel*6,-10,10);
+      const sy=clamp(-vSpeed*0.25,-8,8)+(camShake>0.01?(Math.random()-.5)*camShake*22:0);
+      rig.style.transform=`translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px)`;
+    }
+    // Live LED states on clickable cockpit buttons
+    if($("cpBtnGear"))$("cpBtnGear").classList.toggle("active",shipPhys.gearDeploy>0.5);
+    if($("cpBtnStab"))$("cpBtnStab").classList.toggle("active",shipPhys.autoLevel);
+    if($("cpBtnLand"))$("cpBtnLand").classList.toggle("active",shipPhys.autoLanding);
+
+    // Center MFD live heading-up radar
+    const rc=$("cockpitRadar");
+    if(rc&&shipRoot){
+      const ctx=rc.getContext("2d"),W=rc.width,H=rc.height,cx=W/2,cy=H*0.56,rx=W*0.45,ry=H*0.4;
+      const pos=shipRoot.position,yaw=shipRoot.rotation.y,range=520;
+      ctx.clearRect(0,0,W,H);
+      ctx.strokeStyle="rgba(180,198,194,0.28)";ctx.lineWidth=1;
+      [0.35,0.7,1].forEach(k=>{ctx.beginPath();ctx.ellipse(cx,cy,rx*k,ry*k,0,0,Math.PI*2);ctx.stroke();});
+      ctx.beginPath();ctx.moveTo(cx-rx,cy);ctx.lineTo(cx+rx,cy);ctx.moveTo(cx,cy-ry);ctx.lineTo(cx,cy+ry);ctx.stroke();
+      // Sweep ray
+      const sa=(time*1.6)%(Math.PI*2);
+      ctx.strokeStyle="rgba(220,232,228,0.4)";ctx.lineWidth=1.4;
+      ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(sa)*rx,cy+Math.sin(sa)*ry);ctx.stroke();
+      const rot=yaw-Math.PI,cos=Math.cos(rot),sin=Math.sin(rot);
+      const mapPt=(wx,wz,clampEdge=false)=>{
+        const dx=wx-pos.x,dz=wz-pos.z;
+        let px=(dx*cos-dz*sin)/range,py=(dx*sin+dz*cos)/range;
+        const d=Math.hypot(px,py);
+        if(clampEdge&&d>0.94){px=px/d*0.94;py=py/d*0.94;}
+        return [cx+px*rx,cy+py*ry,d<=1];
+      };
+      // Minerals
+      ctx.fillStyle="#cfd9d6";
+      resources.forEach(o=>{if(!o.metadata?.collectible||o.isDisposed())return;const [x,y,ok]=mapPt(o.position.x,o.position.z);if(ok)ctx.fillRect(x-1.5,y-1.5,3,3);});
+      // Active GPS route line (warm dashed amber matching the industrial theme)
+      if(tgt){
+        const [gx,gy]=mapPt(tgt.x,tgt.z,true);
+        ctx.save();ctx.strokeStyle="#e09b4e";ctx.setLineDash([4,3]);ctx.lineWidth=1.5;
+        ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(gx,gy);ctx.stroke();ctx.restore();
+        ctx.fillStyle="#e0703b";ctx.beginPath();ctx.arc(gx,gy,3.8,0,Math.PI*2);ctx.fill();
+      }
+      // Ship triangle
+      ctx.fillStyle="#f0f5f3";
+      ctx.beginPath();ctx.moveTo(cx,cy-6);ctx.lineTo(cx+5,cy+5);ctx.lineTo(cx,cy+2.5);ctx.lineTo(cx-5,cy+5);ctx.closePath();ctx.fill();
+    }
+  }
+  if($("cpBtnGear"))$("cpBtnGear").addEventListener("click",()=>{shipPhys.manualGear=!shipPhys.manualGear;toast(shipPhys.manualGear?"LANDING GEAR DEPLOYED":"LANDING GEAR AUTO / RETRACT");});
+  if($("cpBtnStab"))$("cpBtnStab").addEventListener("click",()=>{shipPhys.autoLevel=!shipPhys.autoLevel;toast(shipPhys.autoLevel?"AUTO-LEVEL STABILIZER ON":"FREE STUNT FLIGHT MODE");});
+  if($("cpBtnLand"))$("cpBtnLand").addEventListener("click",()=>{if(state.flying)toggleFlight();});
+  if($("cpBtnFire"))$("cpBtnFire").addEventListener("click",()=>{if(state.flying)firePlasmaCannons();});
+  if($("cpBtnMap"))$("cpBtnMap").addEventListener("click",()=>openPanel("map","surface"));
+  if($("cpBtnCam"))$("cpBtnCam").addEventListener("click",()=>{shipPhys.camMode=(shipPhys.camMode+1)%SHIP_CAM_NAMES.length;toast(`FLIGHT CAMERA — ${SHIP_CAM_NAMES[shipPhys.camMode]}`);});
   function openPanel(type, mapTab=null){
     const wrap=$("panelWrap"),modal=$("modalContent");wrap.classList.remove("hidden");
     openMapCanvasRef=null;openSystemCanvasRef=null;
@@ -1739,14 +2085,37 @@
     let html=`<button class="modal-close" id="closeModal">CLOSE ✕</button>`;
     if(type==="inventory"){
       html+=`<div class="eyebrow">EXOSUIT STORAGE / 24 SLOTS</div><h2>INVENTORY</h2><p class="sub">Field supplies and recovered materials. Items are stored locally for this expedition.</p>`;
-      Object.entries(state.inventory).forEach(([name,count])=>html+=`<div class="modal-row"><div>${name}<small>${name==="Ferrite Dust"?"Common construction material":name==="Carbon"?"Organic fuel source":"Rechargeable power cell"}</small></div><b>× ${count}</b></div>`);
+      Object.entries(state.inventory).forEach(([name,count])=>html+=`<div class="modal-row"><div>${name}<small>${ITEM_INFO[name]||""}</small></div><div class="row-actions"><b>× ${count}</b>${CONSUMABLES[name]?`<button data-use="${name}" ${count<=0?"disabled":""}>USE</button>`:""}</div></div>`);
     }else if(type==="craft"){
       html+=`<div class="eyebrow">FABRICATION TERMINAL / 02</div><h2>CRAFTING</h2><p class="sub">Convert gathered materials into field equipment. Fabrication consumes resources.</p>
-      <div class="modal-row"><div>Ion Battery<small>Recharge scanner and life-support systems • Cost: 3 Ferrite Dust</small></div><button id="craftBattery" ${state.inventory["Ferrite Dust"]<3?"disabled":""}>FABRICATE</button></div>
-      <div class="modal-row"><div>Carbon Canister<small>Emergency oxygen reserve • Cost: 2 Carbon</small></div><button id="craftCarbon" ${state.inventory["Carbon"]<2?"disabled":""}>FABRICATE</button></div>
-      <div class="modal-row"><div>Relay Repair Kit<small>Restore the planetary survey relay • Cost: 6 Ferrite Dust</small></div><button id="craftRelay" ${state.inventory["Ferrite Dust"]<6?"disabled":""}>FABRICATE</button></div>`;
+      ${RECIPES.map((r,i)=>`<div class="modal-row"><div>${r.out}${r.qty>1?` ×${r.qty}`:""}<small>${r.desc} • Cost: ${Object.entries(r.cost).map(([k,v])=>`${v} ${k}`).join(" + ")}</small></div><button data-craft="${i}" ${canCraft(r)?"":"disabled"}>FABRICATE</button></div>`).join("")}`;
     }else if(type==="discoveries"){
-      html+=`<div class="eyebrow">EXPLORATION DATABASE / 03</div><h2>DISCOVERY LOG</h2><p class="sub">Scanned lifeforms and minerals are added to your personal catalogue. Select a record to rename it.</p>`;
+      const dir=DIRECTIVES[state.directive];
+      const dVal=Math.min(dir.value(),dir.goal);
+      const dPct=Math.round((dVal/dir.goal)*100);
+      const dStep=`${String(state.directive+1).padStart(2,"0")} / ${String(DIRECTIVES.length).padStart(2,"0")}`;
+      const dDone=dVal>=dir.goal?"ALL DIRECTIVES COMPLETE — FREE ROAM":`${dVal} / ${dir.goal} ${dir.label}`;
+      const floraLogged=state.discoveries.filter(d=>d.kind==="flora"&&d.planet===currentPlanet.name).length;
+      const mineralLeft=resources.filter(x=>x.metadata?.collectible).length;
+      html+=`<div class="eyebrow">EXPLORATION DATABASE / 03</div><h2>LOGBOOK</h2>
+      <div class="log-card">
+        <div class="eyebrow">CURRENT DIRECTIVE <span>${dStep}</span></div>
+        <h3>${dir.title.replace("<br>"," ")}</h3>
+        <p class="sub" style="margin:6px 0">${dir.text}</p>
+        <div class="objective-progress"><span style="width:${dPct}%"></span></div>
+        <small class="log-meta">${dDone}</small>
+      </div>
+      <div class="log-card">
+        <div class="eyebrow">PLANETARY SURVEY — ${currentPlanet.name} <span>${String(state.planetIndex+1).padStart(2,"0")} / ${String(PLANETS.length).padStart(2,"0")}</span></div>
+        <p class="sub" style="margin:5px 0 8px">${currentPlanet.type} · ${currentPlanet.gravity} · ${currentPlanet.atmosphere} · ${currentPlanet.weather}</p>
+        <div class="eyebrow">LOCAL BIOSIGNATURES <span>${state.discoveries.length} LOGGED</span></div>
+        <div class="log-bio">
+          <div><span class="sig-icon plant">✳</span><b>Flora</b><small>${floraLogged?`${floraLogged} catalogued`:"Uncatalogued"}</small></div>
+          <div><span class="sig-icon fauna">⌁</span><b>Fauna</b><small>${fauna.length} traces</small></div>
+          <div><span class="sig-icon mineral">◇</span><b>Minerals</b><small>${mineralLeft} nearby</small></div>
+        </div>
+      </div>
+      <p class="sub">Scanned lifeforms and minerals are added to your personal catalogue. Select a record to rename it.</p>`;
       if(!state.discoveries.length)html+=`<div class="modal-row">No discoveries yet.<small>Use E when a target is nearby.</small></div>`;
       state.discoveries.forEach((d,i)=>html+=`<div class="modal-row"><div>${d.customName}<small>${d.kind.toUpperCase()} • ${d.position}</small></div><button data-rename="${i}">RENAME</button></div>`);
       html+=`<div class="name-input"><input id="renameInput" placeholder="New discovery name"><button id="saveName">SAVE NAME</button></div>`;
@@ -1833,9 +2202,8 @@
       };
     }
     modal.querySelectorAll("[data-warp]").forEach(btn=>btn.onclick=()=>{const idx=Number(btn.dataset.warp);wrap.classList.add("hidden");openSystemCanvasRef=null;loadPlanet(idx);});
-    const battery=$("craftBattery");if(battery)battery.onclick=()=>{state.inventory["Ferrite Dust"]-=3;state.inventory["Ion Battery"]++;toast("ION BATTERY FABRICATED");openPanel("craft");};
-    const carbon=$("craftCarbon");if(carbon)carbon.onclick=()=>{state.inventory["Carbon"]-=2;state.oxygen=Math.min(100,state.oxygen+25);toast("OXYGEN RESERVE RESTORED");openPanel("craft");};
-    const relay=$("craftRelay");if(relay)relay.onclick=()=>{state.inventory["Ferrite Dust"]-=6;toast("RELAY REPAIR KIT FABRICATED — DIRECTIVE UPDATED");openPanel("craft");};
+    modal.querySelectorAll("[data-craft]").forEach(btn=>btn.onclick=()=>{craft(Number(btn.dataset.craft));openPanel("craft");});
+    modal.querySelectorAll("[data-use]").forEach(btn=>btn.onclick=()=>{useItem(btn.dataset.use);openPanel("inventory");});
     modal.querySelectorAll("[data-rename]").forEach(btn=>btn.onclick=()=>{const d=state.discoveries[Number(btn.dataset.rename)];$("renameInput").value=d.customName;$("renameInput").dataset.index=btn.dataset.rename;});
     const save=$("saveName");if(save)save.onclick=()=>{const input=$("renameInput"),idx=Number(input.dataset.index);if(!input.value.trim()||!Number.isInteger(idx)||!state.discoveries[idx]){toast("SELECT A DISCOVERY AND ENTER A NAME");return;}state.discoveries[idx].customName=input.value.trim();toast("DISCOVERY NAME UPDATED");openPanel("discoveries");};
   }
@@ -1844,7 +2212,788 @@
   if($("openMapBtn"))$("openMapBtn").addEventListener("click",()=>openPanel("map","system"));
   if($("minimapBtn"))$("minimapBtn").addEventListener("click",()=>openPanel("map","surface"));
 
+  /* ======================================================================
+     COMBAT · PROJECTILE PHYSICS · MONSTERS · SURVIVAL
+     ----------------------------------------------------------------------
+     WORK IN PROGRESS (paused 2026-12-22) — written but NOT yet play-tested:
+       TODO 1  Run in a browser (python3 -m http.server 8000) and check the console.
+       TODO 2  Tune GRIP (gun pose in the right hand) and each WEAPONS[].flip so
+               barrels point forward. Open with ?debug and edit window.__echo.GRIP,
+               then call __echo.applyGrip().
+       TODO 3  Check monster model facing (cfg.yaw in PLANETS[].monsters) and that
+               animation names resolve (findAnim). Fallback blobs show if a GLB fails.
+       TODO 4  Balance: damage, O₂/thermal drain (PLANETS[].survival), spawn caps.
+       TODO 5  Update README controls (1-3, R, RMB/T, Z/X/V, U).
+     ====================================================================== */
+  const V3=BABYLON.Vector3;
+  const planetG=()=>(parseFloat(currentPlanet.gravity)||1)*G0;
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  // Three futuristic weapons (CC0 Quaternius Sci-Fi Guns models). Projectiles are simulated with
+  // planet gravity, drag, terrain bounces with restitution/friction and momentum transfer on hit.
+  const WEAPONS=[
+    {id:"pulse",name:"VX-9 PULSE RIFLE",short:"PULSE RIFLE",url:GUN_BASE+"AR_1.glb",length:0.8,flip:false,
+     mag:30,cellsPerRound:1,fireRate:0.095,auto:true,speed:150,gravityScale:0.12,drag:0,damage:13,impulse:240,spread:0.010,
+     size:0.12,life:2.2,recoil:0.012,kick:0.25,reload:1.4,color:"#4ff0ff"},
+    {id:"plasma",name:"HX-3 PLASMA LAUNCHER",short:"PLASMA LAUNCHER",url:GUN_BASE+"Grenade_1.glb",length:0.85,flip:false,
+     mag:5,cellsPerRound:4,fireRate:0.75,auto:false,speed:30,gravityScale:1,drag:0.12,damage:85,blastRadius:8,impulse:2600,
+     bounce:0.42,fuse:2.6,spread:0.004,size:0.3,life:7,recoil:0.05,kick:1.6,reload:2.3,color:"#ff8a2a"},
+    {id:"rail",name:"RL-1 RAIL LANCE",short:"RAIL LANCE",url:GUN_BASE+"Sniper_1.glb",length:1.15,flip:false,
+     mag:4,cellsPerRound:6,fireRate:1.05,auto:false,speed:360,gravityScale:1,drag:0,damage:110,impulse:2400,pierce:3,
+     spread:0,size:0.09,life:1.4,recoil:0.09,kick:3,reload:2.6,color:"#c27bff"}
+  ];
+  const GRIP={x:0,y:0.08,z:0.03,rx:Math.PI/2,ry:0,rz:0}; // gun pose relative to the explorer's right hand (metres / radians)
+  const weaponState={index:0,ammo:WEAPONS.map(w=>w.mag),cooldown:0,reloading:0,recoil:0,latched:false,mouseTrigger:false,
+    aimHold:0,mount:null,guns:[],flashT:0,gripScale:1,hudKey:""};
+  const playerPhys={vy:0,grounded:true,knock:new V3(),sprinting:false};
+  const aimDir=new V3(0,0,1),aimOrigin=new V3();
+  let camShake=0,spawnTimer=14,hudHidden=false,damageFlash=0;
+  const projectiles=[],fxItems=[],pickups=[],monsters=[];
+  const projBase={};let debrisBase=null,sparkBase=null,pickupMats=null,hbMats=null;
+
+  /* ---------- weapons ---------- */
+  function createWeapons(){
+    const mount=new BABYLON.TransformNode("gun-mount",scene);
+    mount.parent=playerRoot;mount.position.set(0.34,1.05,0.38); // used with the procedural fallback explorer
+    weaponState.mount=mount;
+    WEAPONS.forEach((w,i)=>{
+      const root=new BABYLON.TransformNode(`gun-${w.id}`,scene);root.parent=mount;
+      const fbMat=mat(`gun-fb-${w.id}`,"#2c3a40",w.color,0.4);
+      const fb=BABYLON.MeshBuilder.CreateBox(`gun-fallback-${w.id}`,{width:0.08,height:0.12,depth:w.length},scene);
+      fb.parent=root;fb.material=fbMat;fb.isPickable=false;
+      const muzzle=new BABYLON.TransformNode(`muzzle-${w.id}`,scene);muzzle.parent=root;muzzle.position.set(0,0.03,w.length*0.52);
+      const fm=new BABYLON.StandardMaterial(`flashMat-${w.id}`,scene);
+      fm.emissiveColor=BABYLON.Color3.FromHexString(w.color);fm.disableLighting=true;fm.alpha=0.9;
+      const flash=BABYLON.MeshBuilder.CreateSphere(`flash-${w.id}`,{diameter:0.32,segments:6},scene);
+      flash.material=fm;flash.parent=muzzle;flash.isPickable=false;flash.setEnabled(false);
+      root.setEnabled(i===weaponState.index);
+      weaponState.guns.push({root,muzzle,flash,fb});
+      loadContainerWithFallback(w.url).then(c=>{
+        const inst=c.instantiateModelsToScene(n=>`${w.id}-${n}`,false);
+        const model=normalizeGun(inst,w);model.parent=root;fb.dispose();
+      }).catch(err=>console.warn(`Gun model unavailable (${w.id}); using fallback.`,err));
+      // projectile template
+      const pm=new BABYLON.StandardMaterial(`projMat-${w.id}`,scene);
+      pm.emissiveColor=BABYLON.Color3.FromHexString(w.color);pm.disableLighting=true;
+      let b;
+      if(w.blastRadius){b=BABYLON.MeshBuilder.CreateSphere(`proj-${w.id}`,{diameter:w.size*2,segments:10},scene);}
+      else{
+        b=BABYLON.MeshBuilder.CreateCylinder(`proj-${w.id}`,{diameter:w.size,height:w.id==="rail"?3.2:1.3,tessellation:6},scene);
+        b.rotation.x=Math.PI/2;b.bakeCurrentTransformIntoVertices(); // long axis -> +Z for lookAt
+      }
+      b.material=pm;b.isPickable=false;b.isVisible=false;projBase[w.id]=b;
+    });
+    const dm=mat("blast-debris","#3a2a22","#ff6a1a",0.9);
+    debrisBase=BABYLON.MeshBuilder.CreateBox("debris-base",{size:0.32},scene);debrisBase.material=dm;debrisBase.isVisible=false;debrisBase.isPickable=false;
+    sparkBase=BABYLON.MeshBuilder.CreateSphere("spark-base",{diameter:1,segments:10},scene);sparkBase.isVisible=false;sparkBase.isPickable=false;
+  }
+  // Scale a gun model to its real length and orient its barrel along +Z.
+  function normalizeGun(inst,w){
+    const holder=new BABYLON.TransformNode(`gun-model-${w.id}`,scene);
+    inst.rootNodes.forEach(n=>{n.parent=holder;});
+    holder.computeWorldMatrix(true);
+    let mn=new V3(Infinity,Infinity,Infinity),mx=new V3(-Infinity,-Infinity,-Infinity);
+    holder.getChildMeshes().forEach(m=>{
+      m.isPickable=false;m.computeWorldMatrix(true);
+      const bb=m.getBoundingInfo().boundingBox;mn=V3.Minimize(mn,bb.minimumWorld);mx=V3.Maximize(mx,bb.maximumWorld);
+    });
+    const ext=mx.subtract(mn),ctr=mn.add(mx).scale(0.5);
+    const len=Math.max(ext.x,ext.z,1e-4),s=w.length/len;
+    holder.scaling.setAll(s);holder.position.copyFrom(ctr.scale(-s));
+    const orient=new BABYLON.TransformNode(`gun-orient-${w.id}`,scene);
+    holder.parent=orient;
+    orient.rotation.y=(ext.x>ext.z?-Math.PI/2:0)+(w.flip?Math.PI:0);
+    return orient;
+  }
+  function attachGunToHand(hand){
+    const obs=scene.onAfterRenderObservable.add(()=>{
+      if(!playerRoot||!playerRoot.isEnabled())return;
+      hand.computeWorldMatrix(true);
+      const sc=new V3();hand.getWorldMatrix().decompose(sc);
+      const avg=(Math.abs(sc.x)+Math.abs(sc.y)+Math.abs(sc.z))/3;
+      if(!Number.isFinite(avg)||avg<=1e-6)return;
+      scene.onAfterRenderObservable.remove(obs);
+      weaponState.gripScale=1/avg;
+      weaponState.mount.parent=hand;applyGrip();
+    });
+  }
+  function applyGrip(){
+    const mt=weaponState.mount,k=weaponState.gripScale;
+    if(mt.parent===playerRoot)return;
+    mt.scaling.setAll(k);mt.position.set(GRIP.x*k,GRIP.y*k,GRIP.z*k);mt.rotation.set(GRIP.rx,GRIP.ry,GRIP.rz);
+  }
+  function selectWeapon(i){
+    const ws=weaponState;if(i===ws.index||!WEAPONS[i])return;
+    ws.index=i;ws.reloading=0;ws.cooldown=0.25;
+    ws.guns.forEach((g,k)=>g.root.setEnabled(k===i));
+    toast(`${WEAPONS[i].name} EQUIPPED`);
+  }
+  function startReload(){
+    const ws=weaponState,w=WEAPONS[ws.index];
+    if(ws.reloading>0||ws.ammo[ws.index]>=w.mag)return;
+    if(state.inventory["Energy Cells"]<w.cellsPerRound){toast("NO ENERGY CELLS — FABRICATE MORE IN CRAFTING (C)");return;}
+    ws.reloading=w.reload;
+  }
+  function finishReload(){
+    const ws=weaponState,w=WEAPONS[ws.index];
+    const need=w.mag-ws.ammo[ws.index];
+    const rounds=Math.min(need,Math.floor(state.inventory["Energy Cells"]/w.cellsPerRound));
+    ws.ammo[ws.index]+=rounds;state.inventory["Energy Cells"]-=rounds*w.cellsPerRound;ws.reloading=0;
+  }
+  function computeAimPoint(){
+    const o=aimOrigin,d=aimDir;let best=420;
+    for(const m of monsters){
+      if(m.dead)continue;
+      const oc=monsterCenter(m).subtract(o),t=V3.Dot(oc,d);
+      if(t<0||t>best)continue;
+      if(oc.subtract(d.scale(t)).length()<m.radius*1.1)best=t;
+    }
+    for(let t=camState.radius;t<best;t+=2){
+      const p=o.add(d.scale(t));
+      if(p.y<heightAt(p.x,p.z)){
+        let lo=t-2,hi=t;
+        for(let k=0;k<6;k++){const mid=(lo+hi)/2,q=o.add(d.scale(mid));if(q.y<heightAt(q.x,q.z))hi=mid;else lo=mid;}
+        best=hi;break;
+      }
+    }
+    return o.add(d.scale(best));
+  }
+  function tryFire(){
+    const ws=weaponState,w=WEAPONS[ws.index];
+    if(ws.cooldown>0||ws.reloading>0)return;
+    if(ws.ammo[ws.index]<=0){startReload();return;}
+    ws.ammo[ws.index]--;ws.cooldown=w.fireRate;ws.aimHold=1.4;
+    const yaw=camState.yaw;playerRoot.rotation.y=yaw;
+    const g=ws.guns[ws.index];
+    const shoulder=new V3(playerRoot.position.x+Math.cos(yaw)*0.35+Math.sin(yaw)*0.6,playerRoot.position.y+1.45,playerRoot.position.z-Math.sin(yaw)*0.35+Math.cos(yaw)*0.6);
+    const muzzle=g.muzzle.getAbsolutePosition().clone();
+    const origin=V3.Distance(muzzle,shoulder)<1.4?muzzle:shoulder;
+    let dir=computeAimPoint().subtract(origin);
+    if(dir.lengthSquared()<1)dir=aimDir.clone();
+    dir.normalize();
+    if(V3.Dot(dir,aimDir)<0.3)dir=aimDir.clone();
+    if(w.spread){dir.x+=(Math.random()-.5)*2*w.spread;dir.y+=(Math.random()-.5)*2*w.spread;dir.z+=(Math.random()-.5)*2*w.spread;dir.normalize();}
+    spawnProjectile(w,origin,dir.scale(w.speed));
+    ws.recoil=Math.min(0.25,ws.recoil+w.recoil);
+    camShake=Math.max(camShake,w.kick*0.05);
+    playerPhys.knock.subtractInPlace(new V3(dir.x,0,dir.z).scale(w.kick)); // recoil momentum (Newton's 3rd law)
+    g.flash.setEnabled(true);g.flash.scaling.setAll(0.7+Math.random()*0.6);ws.flashT=0.05;
+    if(ws.ammo[ws.index]===0)setTimeout(startReload,250);
+  }
+  function updateWeapons(dt){
+    const ws=weaponState,w=WEAPONS[ws.index];
+    ws.cooldown=Math.max(0,ws.cooldown-dt);
+    ws.recoil*=Math.exp(-7*dt);
+    ws.aimHold=Math.max(0,ws.aimHold-dt);
+    if(ws.reloading>0){ws.reloading-=dt;if(ws.reloading<=0)finishReload();}
+    if(ws.flashT>0){ws.flashT-=dt;if(ws.flashT<=0)ws.guns.forEach(g=>g.flash.setEnabled(false));}
+    const canFire=!state.flying&&!state.dead&&$("panelWrap").classList.contains("hidden");
+    const trigger=canFire&&(ws.mouseTrigger||keys.KeyT);
+    if(trigger){if(w.auto||!ws.latched)tryFire();ws.latched=true;ws.aimHold=Math.max(ws.aimHold,0.3);}
+    else ws.latched=false;
+    updateWeaponHUD();
+  }
+  function updateWeaponHUD(){
+    const ws=weaponState,w=WEAPONS[ws.index],ammo=ws.ammo[ws.index],cells=state.inventory["Energy Cells"];
+    const key=`${ws.index}|${ammo}|${cells}|${ws.reloading>0}`;
+    if(key===ws.hudKey)return;ws.hudKey=key;
+    $("weaponName").textContent=w.short;
+    $("ammoMag").textContent=ws.reloading>0?"RELOADING":`${ammo} / ${w.mag}`;
+    $("ammoReserve").textContent=`${cells} CELLS`;
+    const lit=Math.ceil(ammo/w.mag*10);
+    document.querySelectorAll(".tool-charge span").forEach((sp,i)=>sp.classList.toggle("off",i>=lit));
+    document.querySelectorAll(".weapon-slots b").forEach((b,i)=>b.classList.toggle("active",i===ws.index));
+    $("miniWeapon").textContent=`${w.short} ${ws.reloading>0?"RELOADING":ammo+"/"+w.mag} · ${cells}`;
+  }
+
+  /* ---------- projectiles & effects ---------- */
+  function spawnProjectile(w,pos,vel){
+    const mesh=projBase[w.id].clone(`shot-${w.id}`);mesh.isVisible=true;mesh.position.copyFrom(pos);
+    if(!w.blastRadius)mesh.lookAt(pos.add(vel));
+    projectiles.push({w,mesh,pos:pos.clone(),vel,life:w.life,fuse:w.fuse||0,hits:new Set(),resting:false,
+      trail:w.id==="rail"?[pos.clone()]:null,trailMesh:null});
+  }
+  function segClosest(a,b,c){
+    const ab=b.subtract(a);
+    const t=clamp(V3.Dot(c.subtract(a),ab)/Math.max(1e-6,ab.lengthSquared()),0,1);
+    const p=a.add(ab.scale(t));
+    return {d:V3.Distance(p,c),p};
+  }
+  function updateProjectiles(dt){
+    const g=planetG();
+    for(let i=projectiles.length-1;i>=0;i--){
+      const p=projectiles[i],w=p.w;
+      p.life-=dt;if(w.fuse)p.fuse-=dt;
+      let done=false,explodeAt=null;
+      if(!p.resting){
+        p.vel.y-=g*w.gravityScale*dt;
+        if(w.drag)p.vel.scaleInPlace(Math.exp(-w.drag*dt));
+      }
+      const next=p.resting?p.pos.clone():p.pos.add(p.vel.scale(dt));
+      for(const m of monsters){
+        if(m.dead||p.hits.has(m))continue;
+        const hit=segClosest(p.pos,next,monsterCenter(m));
+        if(hit.d<m.radius+w.size){
+          if(w.blastRadius){explodeAt=hit.p;done=true;break;}
+          p.hits.add(m);
+          const dir=p.vel.normalizeToNew();if(w.id==="rail")dir.y+=0.25;
+          damageMonster(m,w.damage,dir.scale(w.impulse));
+          spawnSpark(hit.p,w.color,w.id==="rail"?1.4:0.7);
+          if(!w.pierce||p.hits.size>=w.pierce){done=true;break;}
+        }
+      }
+      if(!done&&!p.resting){
+        const gy=heightAt(next.x,next.z)+(w.blastRadius?w.size:0);
+        if(next.y<gy){
+          if(w.bounce){
+            const n=terrainNormalAt(next.x,next.z),vn=V3.Dot(p.vel,n);
+            if(vn<0){
+              p.vel.subtractInPlace(n.scale((1+w.bounce)*vn)); // reflect with restitution
+              const vnn=V3.Dot(p.vel,n);
+              p.vel=p.vel.subtract(n.scale(vnn)).scale(0.78).add(n.scale(vnn)); // sliding friction
+            }
+            next.y=gy+0.01;
+            if(p.vel.length()<1.2){p.vel.set(0,0,0);p.resting=true;}
+          }else{
+            next.y=gy;spawnSpark(next,w.color,w.id==="rail"?1.6:0.6);done=true;
+          }
+        }
+      }
+      if(w.blastRadius&&p.fuse<=0&&!done){explodeAt=next;done=true;}
+      p.pos.copyFrom(next);p.mesh.position.copyFrom(next);
+      if(!w.blastRadius&&!done&&p.vel.lengthSquared()>1)p.mesh.lookAt(next.add(p.vel));
+      if(p.trail){
+        const prev=p.trail[p.trail.length-1];
+        if(V3.DistanceSquared(prev,next)>0.25){
+          if(p.trail.length>=28)p.trail.shift();
+          p.trail.push(next.clone());
+          if(p.trailMesh&&p.trail.length===p.trailCap){
+            BABYLON.MeshBuilder.CreateLines("rail-trail",{points:p.trail,instance:p.trailMesh});
+          }else{
+            if(p.trailMesh)p.trailMesh.dispose();
+            p.trailMesh=BABYLON.MeshBuilder.CreateLines("rail-trail",{points:p.trail,updatable:true},scene);
+            p.trailMesh.color=new BABYLON.Color3(0.82,0.55,1);p.trailMesh.isPickable=false;
+            p.trailCap=p.trail.length;
+          }
+        }
+      }
+      if(explodeAt)explode(explodeAt,w);
+      if(done||p.life<=0){
+        if(!done&&w.blastRadius)explode(p.pos,w);
+        p.mesh.dispose();
+        if(p.trailMesh)fxItems.push({type:"fade",mesh:p.trailMesh,t:0,dur:0.45});
+        projectiles.splice(i,1);
+      }
+    }
+  }
+  function spawnSpark(pos,color,size=0.6){
+    const m=sparkBase.clone("spark");m.isVisible=true;m.position.copyFrom(pos);
+    const mt=new BABYLON.StandardMaterial("spark-mat",scene);
+    mt.emissiveColor=BABYLON.Color3.FromHexString(color);mt.disableLighting=true;m.material=mt;
+    fxItems.push({type:"burst",mesh:m,mat:mt,t:0,dur:0.18,from:size*0.3,to:size,alpha:0.9});
+  }
+  function explode(pos,w){
+    const R=w.blastRadius;
+    const fire=sparkBase.clone("fireball");fire.isVisible=true;fire.position.copyFrom(pos);
+    const fm=new BABYLON.StandardMaterial("fireball-mat",scene);fm.emissiveColor=new BABYLON.Color3(1,0.5,0.12);fm.disableLighting=true;fire.material=fm;
+    fxItems.push({type:"burst",mesh:fire,mat:fm,t:0,dur:0.6,from:1,to:R*1.5,alpha:0.75});
+    const core=sparkBase.clone("blast-core");core.isVisible=true;core.position.copyFrom(pos);
+    const cm=new BABYLON.StandardMaterial("blast-core-mat",scene);cm.emissiveColor=new BABYLON.Color3(1,0.92,0.6);cm.disableLighting=true;core.material=cm;
+    fxItems.push({type:"burst",mesh:core,mat:cm,t:0,dur:0.25,from:0.5,to:R*0.7,alpha:1});
+    for(let i=0;i<10;i++){
+      const d=debrisBase.clone("debris");d.isVisible=true;d.position.copyFrom(pos);d.position.y+=0.3;
+      const a=Math.random()*Math.PI*2,sp=4+Math.random()*7;
+      fxItems.push({type:"debris",mesh:d,vel:new V3(Math.cos(a)*sp,5+Math.random()*8,Math.sin(a)*sp),
+        spin:new V3((Math.random()-.5)*10,(Math.random()-.5)*10,(Math.random()-.5)*10),life:2+Math.random()});
+    }
+    camShake=Math.max(camShake,Math.max(0,1.1-V3.Distance(camera.position,pos)/45));
+    for(const m of monsters){
+      if(m.dead)continue;
+      const c=monsterCenter(m),d=V3.Distance(c,pos),reach=R+m.radius;
+      if(d<reach){
+        const f=1-d/reach,dir=c.subtract(pos);dir.y=Math.max(dir.y,0)+1.2;dir.normalize();
+        damageMonster(m,w.damage*(0.35+0.65*f),dir.scale(w.impulse*f));
+      }
+    }
+    if(!state.flying&&!state.dead){
+      const pc=playerRoot.position.add(new V3(0,1,0)),d=V3.Distance(pc,pos);
+      if(d<R){
+        const f=1-d/R,dir=pc.subtract(pos);dir.y=Math.max(dir.y,0)+0.8;dir.normalize();
+        damagePlayer(w.damage*0.4*f,"PLASMA BLAST");
+        const dv=Math.min(13,w.impulse*f/90); // 90 kg explorer
+        playerPhys.knock.addInPlace(new V3(dir.x,0,dir.z).scale(dv));
+        playerPhys.vy=Math.max(playerPhys.vy,dir.y*dv);playerPhys.grounded=false;
+      }
+    }
+    resources.filter(r=>r.metadata?.collectible&&!r.isDisposed()&&V3.Distance(r.position,pos)<R*0.7)
+      .forEach(r=>mineDeposit(r,"DEPOSIT FRACTURED BY BLAST — +3 FERRITE"));
+  }
+  function spawnDust(pos,color){
+    const m=sparkBase.clone("dust");m.isVisible=true;m.position.copyFrom(pos);
+    const mt=new BABYLON.StandardMaterial("dust-mat",scene);mt.emissiveColor=BABYLON.Color3.FromHexString(color||currentPlanet.rock);mt.disableLighting=true;m.material=mt;
+    fxItems.push({type:"burst",mesh:m,mat:mt,t:0,dur:0.7,from:0.6,to:3.2,alpha:0.45});
+  }
+  function updateFX(dt){
+    const g=planetG();
+    for(let i=fxItems.length-1;i>=0;i--){
+      const f=fxItems[i];let dead=false;
+      if(f.type==="burst"){
+        f.t+=dt;const k=Math.min(1,f.t/f.dur);
+        f.mesh.scaling.setAll(f.from+(f.to-f.from)*(1-(1-k)*(1-k)));
+        f.mat.alpha=f.alpha*(1-k);dead=k>=1;
+      }else if(f.type==="debris"){
+        f.vel.y-=g*dt;f.mesh.position.addInPlace(f.vel.scale(dt));
+        f.mesh.rotation.addInPlace(f.spin.scale(dt));
+        const gy=heightAt(f.mesh.position.x,f.mesh.position.z)+0.16;
+        if(f.mesh.position.y<gy){
+          f.mesh.position.y=gy;
+          if(f.vel.y<0)f.vel.y*=-0.35;
+          f.vel.x*=0.6;f.vel.z*=0.6;f.spin.scaleInPlace(0.6);
+        }
+        f.life-=dt;if(f.life<0.5)f.mesh.scaling.setAll(Math.max(0.01,f.life*2));
+        dead=f.life<=0;
+      }else if(f.type==="fade"){
+        f.t+=dt;f.mesh.alpha=Math.max(0,1-f.t/f.dur);dead=f.t>=f.dur;
+      }
+      if(dead){f.mesh.dispose();if(f.mat)f.mat.dispose();fxItems.splice(i,1);}
+    }
+  }
+
+  /* ---------- monsters ---------- */
+  const monsterCenter=m=>m.root.position.add(new V3(0,m.height*0.5,0));
+  function findAnim(groups,name){
+    if(!name)return null;
+    const n=name.toLowerCase();
+    return groups.find(g=>g.name.toLowerCase()===n)
+      ||groups.find(g=>{const s=g.name.toLowerCase();return s.endsWith("_"+n)||s.endsWith("|"+n);})
+      ||groups.find(g=>g.name.toLowerCase().includes(n))||null;
+  }
+  function playMonsterAnim(m,key,loop=true,speed=1){
+    const ag=m.anims[key];
+    if(!ag){return;}
+    if(m.curAnim===key&&ag.isPlaying)return;
+    (m.allAnims||[]).forEach(o=>{if(o!==ag)o.stop();});
+    ag.start(loop,speed,ag.from,ag.to,false);
+    m.curAnim=key;
+  }
+  function setMonsterFlash(m,f){
+    m.mats.forEach(mt=>{
+      if(!mt.emissiveColor)return;
+      if(!mt._baseEmissive)mt._baseEmissive=mt.emissiveColor.clone();
+      BABYLON.Color3.LerpToRef(mt._baseEmissive,new BABYLON.Color3(1,0.25,0.12),f,mt.emissiveColor);
+    });
+  }
+  function buildFallbackMonster(m){
+    const node=new BABYLON.TransformNode("monster-fallback",scene);node.parent=m.root;
+    const s=m.height;
+    const bm=mat("monster-fb",m.cfg.tint);const em=mat("monster-fb-eye","#ff4422","#ff2a10");
+    m.mats.push(bm,em);
+    const body=BABYLON.MeshBuilder.CreateSphere("mfb-body",{diameter:1,segments:10},scene);
+    body.scaling.set(s*0.6,s*0.55,s*0.9);body.position.y=s*0.55;
+    const head=BABYLON.MeshBuilder.CreateSphere("mfb-head",{diameter:s*0.45,segments:8},scene);head.position.set(0,s*0.75,s*0.45);
+    const b=BABYLON.Mesh.MergeMeshes([body,head],true,true);b.parent=node;b.material=bm;b.isPickable=false;
+    const eyes=[-1,1].map(k=>{const e=BABYLON.MeshBuilder.CreateSphere("mfb-eye",{diameter:s*0.1,segments:6},scene);e.position.set(k*s*0.1,s*0.82,s*0.64);return e;});
+    const e=BABYLON.Mesh.MergeMeshes(eyes,true,true);e.parent=node;e.material=em;e.isPickable=false;
+    return node;
+  }
+  function buildHealthBar(m){
+    if(!hbMats){
+      const bg=new BABYLON.StandardMaterial("hb-bg",scene);bg.emissiveColor=new BABYLON.Color3(0.05,0.08,0.09);bg.disableLighting=true;bg.alpha=0.75;
+      const fill=new BABYLON.StandardMaterial("hb-fill",scene);fill.emissiveColor=new BABYLON.Color3(1,0.32,0.22);fill.disableLighting=true;
+      const bgBase=BABYLON.MeshBuilder.CreatePlane("hb-bg-base",{width:1.5,height:0.17,sideOrientation:BABYLON.Mesh.DOUBLESIDE},scene);
+      bgBase.material=bg;bgBase.isPickable=false;bgBase.isVisible=false;
+      const fillBase=BABYLON.MeshBuilder.CreatePlane("hb-fill-base",{width:1.4,height:0.11,sideOrientation:BABYLON.Mesh.DOUBLESIDE},scene);
+      fillBase.material=fill;fillBase.isPickable=false;fillBase.isVisible=false;
+      hbMats={bg,fill,bgBase,fillBase};
+    }
+    const node=new BABYLON.TransformNode("hb",scene);node.parent=m.root;node.position.y=m.height+0.7;
+    node.billboardMode=BABYLON.TransformNode.BILLBOARDMODE_ALL;
+    const bg=hbMats.bgBase.createInstance("hb-bg");
+    bg.parent=node;bg.isPickable=false;
+    const fill=hbMats.fillBase.createInstance("hb-fill");
+    fill.parent=node;fill.position.z=-0.01;fill.isPickable=false;
+    node.setEnabled(false);m.hbar=node;m.hfill=fill;
+  }
+  function spawnMonster(cfg,x,z){
+    const s=0.85+Math.random()*0.35,flyer=cfg.kind==="flyer";
+    const root=new BABYLON.TransformNode("monster",scene);root.parent=worldRoot;
+    const gy=walkHeight(x,z);
+    const m={cfg,root,scale:s,hp:cfg.hp*s,maxHp:cfg.hp*s,radius:cfg.radius*s,height:cfg.height*s,mass:cfg.mass*s*s*s,
+      vel:new V3(),grounded:!flyer,state:"emerge",t:0,wanderYaw:Math.random()*Math.PI*2,wanderT:0,idle:false,
+      attackCd:1,leapCd:2+Math.random()*2,animLock:0,pendingStrike:null,flash:0,aggro:false,dead:false,deathT:0,
+      anims:{},allAnims:[],skeletons:[],curAnim:null,mats:[],hbar:null,hfill:null,hbarT:0,fallback:null,bob:Math.random()*10};
+    // Walkers burrow up out of the ground; flyers drop in from above
+    root.position.set(x,flyer?gy+cfg.hover+8:gy-m.height*1.1,z);
+    root.rotation.y=Math.random()*Math.PI*2;
+    root.metadata={kind:"monster",name:cfg.name,scanned:false};
+    m.fallback=buildFallbackMonster(m);
+    buildHealthBar(m);
+    monsters.push(m);
+    getContainer(cfg.url).then(c=>{
+      if(root.isDisposed())return;
+      const inst=c.instantiateModelsToScene(n=>n,true,{doNotInstantiate:true});
+      const holder=normalizeAndPlaceInstance(inst,root,m.height);
+      holder.rotation.y=cfg.yaw||0;
+      const tint=BABYLON.Color3.FromHexString(cfg.tint);
+      holder.getChildMeshes().forEach(mesh=>{
+        mesh.isPickable=false;
+        const mt=mesh.material;
+        if(mt&&!m.mats.includes(mt)){
+          m.mats.push(mt);
+          if(mt.albedoColor)mt.albedoColor=BABYLON.Color3.Lerp(mt.albedoColor,tint,0.4);
+          else if(mt.diffuseColor)mt.diffuseColor=BABYLON.Color3.Lerp(mt.diffuseColor,tint,0.4);
+        }
+      });
+      m.allAnims=inst.animationGroups;m.skeletons=inst.skeletons;
+      m.allAnims.forEach(ag=>ag.stop());
+      for(const [key,name] of Object.entries(cfg.anims))m.anims[key]=findAnim(m.allAnims,name);
+      m.fallback.dispose();m.fallback=null;
+      m.curAnim=null;
+      playMonsterAnim(m,m.dead?"death":"idle",!m.dead);
+    }).catch(err=>console.warn(`Monster model unavailable (${cfg.name}); using fallback.`,err));
+  }
+  function disposeMonster(m){
+    m.allAnims.forEach(ag=>ag.dispose());
+    m.skeletons.forEach(sk=>sk.dispose());
+    m.mats.forEach(mt=>mt.dispose(false,false));
+    m.root.dispose(false,false);
+  }
+  function faceYaw(m,yaw,k){m.root.rotation.y+=angleDelta(m.root.rotation.y,yaw)*Math.min(1,k);}
+  function damageMonster(m,dmg,impulse){
+    if(m.dead)return;
+    m.hp-=dmg;m.flash=1;m.aggro=true;m.hbarT=4;m.hbar.setEnabled(true);
+    const r=Math.max(0.001,m.hp/m.maxHp);m.hfill.scaling.x=r;m.hfill.position.x=-(1-r)*0.7;
+    if(impulse){
+      m.vel.addInPlace(impulse.scale(1/m.mass)); // Δv = J / m
+      if(impulse.y>0.15*impulse.length())m.grounded=false;
+    }
+    if(m.state==="emerge")m.state="live";
+    hitMarker();
+    if(m.hp<=0)killMonster(m);
+    else if(m.anims.hit&&m.animLock<=0){m.curAnim=null;playMonsterAnim(m,"hit",false);m.animLock=0.35;}
+  }
+  function killMonster(m){
+    m.dead=true;m.deathT=0;m.hbar.setEnabled(false);m.pendingStrike=null;
+    state.stats.kills++;
+    m.curAnim=null;playMonsterAnim(m,"death",false);
+    toast(`${m.cfg.name.toUpperCase()} ELIMINATED`);
+    const c=monsterCenter(m);
+    const gel=1+(Math.random()<0.5?1:0);
+    for(let i=0;i<gel;i++)spawnPickup("Bio-Gel",c);
+    if(Math.random()<0.6)spawnPickup("Energy Cells",c);
+    updateObjective();
+  }
+  function updateMonsters(dt){
+    const g=planetG(),pp=playerRoot.position,active=!state.flying&&!state.dead;
+    for(let i=monsters.length-1;i>=0;i--){
+      const m=monsters[i],r=m.root.position,cfg=m.cfg,flyer=cfg.kind==="flyer";
+      m.t+=dt;m.attackCd-=dt;m.leapCd-=dt;m.animLock=Math.max(0,m.animLock-dt);
+      if(m.flash>0){m.flash=Math.max(0,m.flash-dt*5);setMonsterFlash(m,m.flash);}
+      if(m.hbarT>0){m.hbarT-=dt;if(m.hbarT<=0)m.hbar.setEnabled(false);}
+      if(m.dead){
+        // Ragdoll-ish: real gravity, ground bounce & friction, then sink away
+        m.deathT+=dt;
+        if(m.deathT<2.4){
+          m.vel.y-=g*dt;r.addInPlace(m.vel.scale(dt));
+          const gy=walkHeight(r.x,r.z);
+          if(r.y<=gy){r.y=gy;m.vel.y=m.vel.y<-2?-m.vel.y*0.25:0;m.vel.x*=Math.exp(-6*dt);m.vel.z*=Math.exp(-6*dt);}
+        }else r.y-=dt*0.9*m.scale;
+        if(m.fallback)m.root.rotation.z=Math.min(1.5,m.root.rotation.z+dt*3);
+        if(m.deathT>4.4){disposeMonster(m);monsters.splice(i,1);}
+        continue;
+      }
+      const gy=walkHeight(r.x,r.z);
+      if(m.state==="emerge"){
+        if(flyer){r.y-=dt*5;if(r.y<=gy+cfg.hover)m.state="live";}
+        else{
+          r.y=Math.min(gy,r.y+dt*2.4*m.scale);
+          if(Math.random()<dt*6)spawnDust(new V3(r.x+(Math.random()-.5)*2,gy+0.2,r.z+(Math.random()-.5)*2));
+          if(r.y>=gy-0.01)m.state="live";
+        }
+        faceYaw(m,Math.atan2(pp.x-r.x,pp.z-r.z),dt*3);
+        playMonsterAnim(m,"idle");
+        continue;
+      }
+      const to=pp.subtract(r);to.y=0;
+      const dist=to.length(),dir=dist>0.001?to.scale(1/dist):new V3(0,0,1);
+      if(active&&dist<cfg.aggro)m.aggro=true;
+      if(!active||dist>cfg.aggro*2.4)m.aggro=false;
+      let desired=V3.Zero();
+      if(m.aggro){
+        const reach=m.radius+1.4;
+        if(dist>reach)desired=dir.scale(cfg.speed);
+        faceYaw(m,Math.atan2(dir.x,dir.z),dt*8);
+        const vertOk=!flyer||Math.abs(r.y-(pp.y+0.9))<2.6;
+        if(dist<=reach+0.4&&m.attackCd<=0&&vertOk){
+          m.attackCd=1.3;m.curAnim=null;playMonsterAnim(m,"attack",false);m.animLock=0.7;m.pendingStrike=0.3;
+        }
+        if(!flyer&&cfg.leap&&m.leapCd<=0&&m.grounded&&dist>4&&dist<12){
+          // Ballistic pounce: solve launch velocity for a 0.55 s arc under this planet's gravity
+          const T=0.55;
+          m.vel.set(dir.x*dist/T*0.85,g*T/2,dir.z*dist/T*0.85);m.grounded=false;m.leapCd=4+Math.random()*3;
+          m.curAnim=null;playMonsterAnim(m,"jump",false);m.animLock=T;
+        }
+      }else{
+        m.wanderT-=dt;
+        if(m.wanderT<=0){m.wanderT=3+Math.random()*5;m.wanderYaw=Math.random()*Math.PI*2;m.idle=Math.random()<0.35;}
+        if(!m.idle)desired=new V3(Math.sin(m.wanderYaw),0,Math.cos(m.wanderYaw)).scale(cfg.speed*0.3);
+      }
+      if(m.pendingStrike!==null){
+        m.pendingStrike-=dt;
+        if(m.pendingStrike<=0){
+          m.pendingStrike=null;
+          if(active&&V3.Distance(monsterCenter(m),pp.add(new V3(0,1,0)))<m.radius+2.4){
+            damagePlayer(cfg.damage,cfg.name.toUpperCase());
+            playerPhys.knock.addInPlace(dir.scale(4+m.mass/60));
+            playerPhys.vy=Math.max(playerPhys.vy,2.5);playerPhys.grounded=false;
+          }
+        }
+      }
+      if(flyer){
+        // Hover thrust as a spring-damper toward cruise altitude; gravity takes over on death
+        const targetY=(m.aggro?Math.max(gy+1.2,pp.y+0.9):gy+cfg.hover)+Math.sin(m.t*1.7+m.bob)*0.4;
+        const k=1-Math.exp(-3*dt);
+        m.vel.x+=(desired.x-m.vel.x)*k;m.vel.z+=(desired.z-m.vel.z)*k;
+        m.vel.y+=((targetY-r.y)*4-m.vel.y*2.2)*dt;
+        r.addInPlace(m.vel.scale(dt));
+        if(r.y<gy+0.4){r.y=gy+0.4;m.vel.y=Math.max(0,m.vel.y);}
+      }else{
+        if(m.grounded){const k=1-Math.exp(-9*dt);m.vel.x+=(desired.x-m.vel.x)*k;m.vel.z+=(desired.z-m.vel.z)*k;}
+        m.vel.y-=g*dt;
+        r.addInPlace(m.vel.scale(dt));
+        const gy2=walkHeight(r.x,r.z);
+        if(r.y<=gy2){
+          if(!m.grounded&&m.vel.y<-15)damageMonster(m,(-m.vel.y-15)*5,null); // hard landing hurts
+          r.y=gy2;m.vel.y=0;m.grounded=true;
+        }else if(m.grounded&&r.y-gy2<0.7&&m.vel.y<=0.5){r.y=gy2;m.vel.y=0;}
+        else m.grounded=false;
+      }
+      r.x=clamp(r.x,-MAP_HALF+30,MAP_HALF-30);r.z=clamp(r.z,-MAP_HALF+30,MAP_HALF-30);
+      const hs=Math.hypot(m.vel.x,m.vel.z);
+      if(!m.aggro&&hs>0.3)faceYaw(m,Math.atan2(m.vel.x,m.vel.z),dt*4);
+      if(m.animLock<=0&&(m.grounded||flyer))playMonsterAnim(m,hs>cfg.speed*0.55?"run":hs>0.4?"walk":"idle");
+      if(dist>340&&!m.aggro){disposeMonster(m);monsters.splice(i,1);}
+    }
+  }
+  function updateSpawner(dt){
+    if(state.flying||state.dead)return;
+    spawnTimer-=dt;if(spawnTimer>0)return;
+    spawnTimer=4+Math.random()*6;
+    const p=playerRoot.position,fromHome=Math.hypot(p.x,p.z);
+    const cap=Math.min(11,4+Math.floor(fromHome/500)); // the wilds get more dangerous the farther you roam
+    if(monsters.filter(m=>!m.dead).length>=cap)return;
+    const list=currentPlanet.monsters;
+    const cfg=Math.random()<0.35?list[1]:list[0];
+    for(let tries=0;tries<10;tries++){
+      const a=Math.random()*Math.PI*2,rr=70+Math.random()*70;
+      const x=p.x+Math.cos(a)*rr,z=p.z+Math.sin(a)*rr;
+      if(Math.abs(x)>MAP_HALF-60||Math.abs(z)>MAP_HALF-60)continue;
+      if(Math.hypot(x,z)<55)continue; // landing zone stays safe
+      if(shipRoot&&Math.hypot(x-shipRoot.position.x,z-shipRoot.position.z)<45)continue;
+      if(currentPlanet.basin==="lava"&&heightAt(x,z)<(currentPlanet.basinLevel??-10.5)+0.5)continue;
+      spawnMonster(cfg,x,z);break;
+    }
+  }
+
+  /* ---------- loot pickups ---------- */
+  function spawnPickup(type,pos){
+    if(!pickupMats){
+      pickupMats={
+        "Bio-Gel":mat("pickup-gel","#66ff9a","#22c45a",0.3),
+        "Energy Cells":mat("pickup-cells","#5ff2ff","#1aa6c4",0.3)
+      };
+    }
+    const mesh=type==="Bio-Gel"
+      ?BABYLON.MeshBuilder.CreateSphere("pickup",{diameter:0.45,segments:8},scene)
+      :BABYLON.MeshBuilder.CreateBox("pickup",{width:0.3,height:0.42,depth:0.3},scene);
+    mesh.material=pickupMats[type];mesh.parent=worldRoot;mesh.isPickable=false;mesh.position.copyFrom(pos);
+    pickups.push({type,mesh,vel:new V3((Math.random()-.5)*4,5+Math.random()*3,(Math.random()-.5)*4),life:90,
+      amount:type==="Bio-Gel"?1:12});
+  }
+  function updatePickups(dt){
+    const g=planetG(),pp=playerRoot.position.add(new V3(0,0.9,0));
+    for(let i=pickups.length-1;i>=0;i--){
+      const k=pickups[i],m=k.mesh;
+      k.life-=dt;
+      const d=V3.Distance(m.position,pp);
+      if(!state.flying&&!state.dead&&d<6){
+        m.position.addInPlace(pp.subtract(m.position).normalize().scale(Math.min(d,14*dt))); // suit magnet
+      }else{
+        k.vel.y-=g*dt;m.position.addInPlace(k.vel.scale(dt));
+        const gy=walkHeight(m.position.x,m.position.z)+0.25;
+        if(m.position.y<gy){m.position.y=gy;k.vel.y=k.vel.y<-1?-k.vel.y*0.45:0;k.vel.x*=0.7;k.vel.z*=0.7;}
+      }
+      m.rotation.y+=dt*2.2;
+      if(!state.flying&&!state.dead&&d<1.4){
+        state.inventory[k.type]=(state.inventory[k.type]||0)+k.amount;
+        toast(`+${k.amount} ${k.type.toUpperCase()}`);
+        m.dispose();pickups.splice(i,1);continue;
+      }
+      if(k.life<=0){m.dispose();pickups.splice(i,1);}
+    }
+  }
+  function clearCombatEntities(){
+    monsters.forEach(disposeMonster);monsters.length=0;
+    projectiles.forEach(p=>{p.mesh.dispose();if(p.trailMesh)p.trailMesh.dispose();});projectiles.length=0;
+    fxItems.forEach(f=>{f.mesh.dispose();if(f.mat)f.mat.dispose();});fxItems.length=0;
+    pickups.forEach(k=>k.mesh.dispose());pickups.length=0;
+  }
+
+  /* ---------- survival ---------- */
+  const ITEM_INFO={
+    "Ferrite Dust":"Common construction material","Carbon":"Organic compound harvested from flora",
+    "Bio-Gel":"Regenerative tissue recovered from hostiles","Energy Cells":"Weapon ammunition — consumed when reloading",
+    "Med Injector":"Restores 45 vitals · hotkey Z","O₂ Canister":"Restores 40 oxygen · hotkey X","Thermal Gel":"Restores 45 thermal regulation · hotkey V"
+  };
+  const CONSUMABLES={
+    "Med Injector":()=>{state.health=Math.min(100,state.health+45);},
+    "O₂ Canister":()=>{state.oxygen=Math.min(100,state.oxygen+40);},
+    "Thermal Gel":()=>{state.thermal=Math.min(100,state.thermal+45);}
+  };
+  const RECIPES=[
+    {out:"Energy Cells",qty:15,cost:{"Ferrite Dust":2},desc:"Weapon ammunition"},
+    {out:"O₂ Canister",qty:1,cost:{"Carbon":2},desc:"Emergency oxygen reserve"},
+    {out:"Thermal Gel",qty:1,cost:{"Carbon":1,"Ferrite Dust":2},desc:"Suit heating / cooling pack"},
+    {out:"Med Injector",qty:1,cost:{"Bio-Gel":1,"Carbon":1},desc:"Field medical injector"}
+  ];
+  const canCraft=r=>Object.entries(r.cost).every(([k,v])=>(state.inventory[k]||0)>=v);
+  function craft(i){
+    const r=RECIPES[i];if(!r||!canCraft(r))return;
+    Object.entries(r.cost).forEach(([k,v])=>{state.inventory[k]-=v;});
+    state.inventory[r.out]=(state.inventory[r.out]||0)+r.qty;
+    toast(`${r.out.toUpperCase()} ×${r.qty} FABRICATED`);
+  }
+  function useItem(name){
+    if(state.dead||state.flying)return;
+    if((state.inventory[name]||0)<=0){toast(`NO ${name.toUpperCase()} — FABRICATE IN CRAFTING (C)`);return;}
+    state.inventory[name]--;CONSUMABLES[name]();toast(`${name.toUpperCase()} USED`);
+  }
+  function damagePlayer(dmg,source,continuous=false){
+    if(state.dead||state.flying||dmg<=0)return;
+    state.health=Math.max(0,state.health-dmg);state.lastDamageTime=time;
+    damageFlash=Math.min(1,damageFlash+(continuous?dmg*0.08:0.25+dmg/40));
+    if(!continuous)camShake=Math.max(camShake,0.25);
+    if(state.health<=0)die(source);
+  }
+  function die(cause){
+    state.dead=true;state.deathTimer=5;weaponState.mouseTrigger=false;
+    $("deathCause").textContent=cause||"SUIT FAILURE";
+    $("deathScreen").classList.remove("hidden");
+    setPlayerAnim("idle",true);
+    ["Ferrite Dust","Carbon","Bio-Gel"].forEach(k=>{state.inventory[k]=Math.floor(state.inventory[k]/2);});
+    state.ferrite=state.inventory["Ferrite Dust"];
+    state.carbon=state.inventory["Carbon"];
+  }
+  function findSafeRespawnNear(cx,cz,baseYaw){
+    const isLava=(x,z)=>currentPlanet.basin==="lava"&&walkHeight(x,z)<(currentPlanet.basinLevel??-10.5)+0.5;
+    for(const r of [5.5,9,14,22]){
+      for(let k=0;k<8;k++){
+        const a=baseYaw+k*Math.PI/4;
+        const tx=clamp(cx+Math.cos(a)*r,-MAP_HALF+30,MAP_HALF-30);
+        const tz=clamp(cz-Math.sin(a)*r,-MAP_HALF+30,MAP_HALF-30);
+        if(!isLava(tx,tz))return {x:tx,z:tz,movedToOrigin:false};
+      }
+    }
+    return {x:0,z:0,movedToOrigin:true};
+  }
+  function respawn(){
+    state.dead=false;state.health=70;state.oxygen=85;state.thermal=85;state.lastDamageTime=time;
+    $("deathScreen").classList.add("hidden");
+    const yaw=shipRoot.rotation.y;
+    const spot=findSafeRespawnNear(shipRoot.position.x,shipRoot.position.z,yaw);
+    if(spot.movedToOrigin&&shipRoot)parkShip(13,-12,-.65);
+    playerRoot.position.set(spot.x,walkHeight(spot.x,spot.z),spot.z);
+    playerPhys.vy=0;playerPhys.knock.set(0,0,0);
+    for(let i=monsters.length-1;i>=0;i--){
+      if(V3.Distance(monsters[i].root.position,playerRoot.position)<90){disposeMonster(monsters[i]);monsters.splice(i,1);}
+    }
+    spawnTimer=15;state.warnings={};
+    toast(spot.movedToOrigin
+      ?"EXOSUIT REBOOTED AT SAFE LANDING ZONE (LAVA HAZARD AVOIDED)"
+      :"EXOSUIT REBOOTED AT RANGER — HALF OF YOUR MATERIALS WERE LOST");
+  }
+  function warnOnce(key,cond,msg){
+    if(cond&&!state.warnings[key]){state.warnings[key]=true;toast(msg);}
+    else if(!cond)state.warnings[key]=false;
+  }
+  function updateSurvival(dt){
+    if(state.dead){
+      state.deathTimer-=dt;$("deathCountdown").textContent=Math.max(0,Math.ceil(state.deathTimer));
+      if(state.deathTimer<=0)respawn();
+      updateVitalsHUD(null,dt);return;
+    }
+    const sv=currentPlanet.survival,inShip=state.flying;
+    const nearShip=!inShip&&shipRoot&&V3.Distance(playerRoot.position,shipRoot.position)<14;
+    const cycle=0.7+0.6*Math.max(0,Math.sin(time*0.05)); // day/night swing of the thermal load
+    if(inShip||nearShip){
+      const k=inShip?1:0.45; // life-support tether near the ship
+      state.oxygen=Math.min(100,state.oxygen+18*k*dt);state.thermal=Math.min(100,state.thermal+14*k*dt);
+    }else{
+      state.oxygen=Math.max(0,state.oxygen-sv.o2Drain*(playerPhys.sprinting?1.9:1)*dt);
+      state.thermal=Math.max(0,state.thermal-sv.thermalDrain*cycle*dt);
+    }
+    let hazard=null;
+    if(!inShip){
+      if(currentPlanet.basin==="lava"&&playerRoot.position.y<(currentPlanet.basinLevel??-10.5)+0.15){
+        damagePlayer(24*dt,"MOLTEN LAVA",true);state.thermal=Math.max(0,state.thermal-30*dt);hazard="LAVA";
+      }
+      if(state.oxygen<=0){damagePlayer(4*dt,"ASPHYXIATION",true);hazard="O₂ DEPLETED";}
+      if(state.thermal<=0){damagePlayer(3*dt,sv.hazard==="COLD"?"HYPOTHERMIA":"HEATSTROKE",true);hazard=sv.hazard==="COLD"?"FREEZING":"OVERHEATING";}
+    }
+    if(state.oxygen>25&&state.thermal>25&&time-state.lastDamageTime>6&&state.health<100){
+      state.health=Math.min(100,state.health+(inShip||nearShip?3:0.7)*dt);
+    }
+    if(!inShip){
+      warnOnce("o2",state.oxygen<30,"OXYGEN LOW — RETURN TO THE RANGER OR USE AN O₂ CANISTER [X]");
+      warnOnce("th",state.thermal<30,`${sv.hazard==="COLD"?"SUIT FREEZING":"SUIT OVERHEATING"} — RETURN TO THE RANGER OR USE THERMAL GEL [V]`);
+      warnOnce("hp",state.health<30,"VITALS CRITICAL — USE A MED INJECTOR [Z]");
+    }
+    updateVitalsHUD(hazard,dt);
+  }
+  function updateVitalsHUD(hazard,dt){
+    $("healthBar").style.width=state.health+"%";$("oxygenBar").style.width=state.oxygen+"%";$("thermalBar").style.width=state.thermal+"%";
+    $("healthValue").textContent=Math.round(state.health);$("oxygenValue").textContent=Math.round(state.oxygen);$("thermalValue").textContent=Math.round(state.thermal);
+    const worst=Math.min(state.health,state.oxygen,state.thermal);
+    const label=state.dead?"OFFLINE":hazard||(worst<30?"CRITICAL":worst<60?"WARNING":"NOMINAL");
+    const sl=$("statusLabel");
+    if(sl.textContent!==label){sl.textContent=label;sl.className=worst<30||hazard||state.dead?"status-bad":worst<60?"status-warn":"status-good";}
+    $("miniHp").textContent=Math.round(state.health);$("miniO2").textContent=Math.round(state.oxygen);$("miniTh").textContent=Math.round(state.thermal);
+    damageFlash*=Math.exp(-3*dt);
+    const lowHp=state.health<30&&!state.dead?0.25+Math.sin(time*5)*0.1:0;
+    $("damageFlash").style.opacity=Math.min(0.85,Math.max(damageFlash,lowHp)).toFixed(3);
+  }
+  function hitMarker(){
+    const c=document.querySelector(".crosshair");if(!c)return;
+    c.classList.add("hit");clearTimeout(hitMarker.t);hitMarker.t=setTimeout(()=>c.classList.remove("hit"),120);
+  }
+  function toggleHud(){
+    hudHidden=!hudHidden;
+    $("game-shell").classList.toggle("hud-hidden",hudHidden);
+    toast(hudHidden?"HUD HIDDEN — PRESS U TO RESTORE":"HUD RESTORED");
+  }
+  // Combat input: hold right mouse button (or T) to fire
+  canvas.addEventListener("pointerdown",e=>{if(e.button===2&&!state.paused)weaponState.mouseTrigger=true;});
+  window.addEventListener("pointerup",e=>{if(e.button===2)weaponState.mouseTrigger=false;});
+  window.addEventListener("blur",()=>{weaponState.mouseTrigger=false;Object.keys(keys).forEach(k=>keys[k]=false);});
+  canvas.addEventListener("contextmenu",e=>e.preventDefault());
+  window.addEventListener("keydown",e=>{
+    if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;
+    if(e.repeat)return;
+    if(e.code==="KeyU"){toggleHud();return;}
+    if(state.flying||state.dead||state.paused)return;
+    if(e.code==="Digit1")selectWeapon(0);
+    if(e.code==="Digit2")selectWeapon(1);
+    if(e.code==="Digit3")selectWeapon(2);
+    if(e.code==="KeyR")startReload();
+    if(e.code==="KeyZ")useItem("Med Injector");
+    if(e.code==="KeyX")useItem("O₂ Canister");
+    if(e.code==="KeyV")useItem("Thermal Gel");
+  });
+  if(location.search.includes("debug"))window.__echo={state,weaponState,GRIP,applyGrip,monsters,spawnMonster,PLANETS,
+    get currentPlanet(){return currentPlanet;},get playerRoot(){return playerRoot;},get shipRoot(){return shipRoot;},camState,keys,
+    loadPlanet,selectWeapon,heightAt,explode,WEAPONS,get scene(){return scene;}};
+
   makeScene();
+  updateObjective();
   engine.runRenderLoop(()=>{if(scene)scene.render();});
   window.addEventListener("resize",()=>engine.resize());
   setTimeout(()=>{$("bootScreen").classList.add("done");setTimeout(()=>$("bootScreen").remove(),900);toast("LANDING COMPLETE — SURVEY THE SURFACE");},1900);

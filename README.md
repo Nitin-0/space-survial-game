@@ -49,7 +49,12 @@ Then open `http://localhost:8000`.
 | `Shift` | Sprint |
 | `Space` | Jump |
 | `E` | Scan nearby specimen |
-| `F` | Collect nearby mineral deposit |
+| `F` | Collect nearby mineral deposit / harvest flora for carbon |
+| `RMB` / `T` | Fire equipped weapon |
+| `1` / `2` / `3` | Switch weapon (`Pulse Rifle`, `Plasma Launcher`, `Rail Lance`) |
+| `R` | Reload weapon (consumes `Energy Cells`) |
+| `Z` / `X` / `V` | Use `Med Injector` / `O₂ Canister` / `Thermal Gel` (on foot) |
+| `U` | Hide / restore HUD (minimal vitals & ammo strip) |
 | `G` | Board Ranger Surveyor |
 | `I` / `C` / `J` / `M` | Inventory / Crafting / Discovery Log / Maps |
 | `Esc` | Pause |
