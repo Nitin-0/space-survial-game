@@ -540,43 +540,224 @@
       }
     }
   }
+  // ---- Seamless tileable procedural noise for planet surface & basin textures ----
+  function tileHash(ix, iy, period, seed){
+    let x=((ix%period)+period)%period, y=((iy%period)+period)%period;
+    let h=(x*374761393 + y*668265263 + seed*1442695041) | 0;
+    h=((h^(h>>>13))*1274126177) | 0;
+    return ((h^(h>>>16))>>>0)/4294967296;
+  }
+  function tileNoise(u, v, period, seed){
+    const fx=u*period, fy=v*period;
+    const x0=Math.floor(fx), y0=Math.floor(fy);
+    const tx=fx-x0, ty=fy-y0;
+    const sx=tx*tx*(3-2*tx), sy=ty*ty*(3-2*ty);
+    const a=tileHash(x0,y0,period,seed), b=tileHash(x0+1,y0,period,seed);
+    const c=tileHash(x0,y0+1,period,seed), d=tileHash(x0+1,y0+1,period,seed);
+    return (a+(b-a)*sx)*(1-sy) + (c+(d-c)*sx)*sy;
+  }
+  function tileFbm(u, v, basePeriod, octaves, seed){
+    let sum=0, amp=0.5, norm=0, p=basePeriod;
+    for(let o=0;o<octaves;o++){
+      sum+=tileNoise(u,v,p,seed+o*97)*amp;
+      norm+=amp; amp*=0.5; p*=2;
+    }
+    return sum/norm;
+  }
+  function buildNormalFromHeight(hArr, S, strength, name){
+    const tex=new BABYLON.DynamicTexture(name,{width:S,height:S},scene,false);
+    const ctx=tex.getContext(), img=ctx.createImageData(S,S), d=img.data;
+    for(let y=0;y<S;y++){
+      const ym=(y-1+S)%S, yp=(y+1)%S;
+      for(let x=0;x<S;x++){
+        const xm=(x-1+S)%S, xp=(x+1)%S;
+        const dx=(hArr[y*S+xp]-hArr[y*S+xm])*strength;
+        const dy=(hArr[yp*S+x]-hArr[ym*S+x])*strength;
+        const nx=-dx, ny=-dy, nz=1;
+        const inv=1/Math.hypot(nx,ny,nz);
+        const i=(y*S+x)*4;
+        d[i]=Math.round((nx*inv*0.5+0.5)*255);
+        d[i+1]=Math.round((ny*inv*0.5+0.5)*255);
+        d[i+2]=Math.round((nz*inv*0.5+0.5)*255);
+        d[i+3]=255;
+      }
+    }
+    ctx.putImageData(img,0,0); tex.update(false);
+    tex.wrapU=tex.wrapV=BABYLON.Texture.WRAP_ADDRESSMODE;
+    tex.anisotropicFilteringLevel=4;
+    return tex;
+  }
+  function createBiomeTextures(planet){
+    const S=256, seed=planet.seed||1337;
+    const diff=new BABYLON.DynamicTexture(`groundDiff-${planet.id}`,{width:S,height:S},scene,false);
+    const ctx=diff.getContext(), img=ctx.createImageData(S,S), d=img.data;
+    const hArr=new Float32Array(S*S);
+    for(let y=0;y<S;y++){
+      const v=y/S;
+      for(let x=0;x<S;x++){
+        const u=x/S, idx=y*S+x, i=idx*4;
+        const n1=tileFbm(u,v,4,4,seed);
+        const n2=tileFbm(u,v,12,3,seed+413);
+        const grain=tileHash(x,y,S,seed+991);
+        let r=200,g=200,b=200,h=n1*0.65+n2*0.25+grain*0.1;
+        if(planet.id==="lysara"){
+          // Mossy emerald grass tufts, dappled soil flecks, subtle clover variation
+          const tuft=Math.pow(n2,1.4);
+          const soil=Math.max(0,0.44-n1)*2.4;
+          r=148+tuft*58+grain*18-soil*18;
+          g=168+tuft*62+grain*18-soil*42;
+          b=140+tuft*36+grain*14-soil*32;
+          h=n1*0.45+n2*0.4+grain*0.15;
+        }else if(planet.id==="ignis"){
+          // Fractured volcanic basalt slabs with fine ash grit and warm mineral specks
+          const crack=Math.abs(n1*2-1);
+          const seam=Math.max(0,0.14-crack)/0.14;
+          const ash=Math.max(0,n2-0.55)*1.8;
+          r=146+n1*62+ash*32+grain*20-seam*70;
+          g=130+n1*54+ash*24+grain*18-seam*66;
+          b=122+n1*48+ash*20+grain*16-seam*60;
+          h=n1*0.5+n2*0.3+grain*0.2-seam*0.42;
+        }else{
+          // Wind-swept snow ripples with crisp pale-blue crystalline sparkle
+          const drift=0.5+0.5*Math.sin((u*4+v*2+n1*0.9)*Math.PI*2);
+          const sparkle=grain>0.975?32:0;
+          r=188+drift*46+n2*20+sparkle;
+          g=202+drift*40+n2*18+sparkle;
+          b=218+drift*32+n2*14+sparkle;
+          h=drift*0.42+n1*0.36+n2*0.15+grain*0.07;
+        }
+        hArr[idx]=h;
+        d[i]=clamp(Math.round(r),0,255);
+        d[i+1]=clamp(Math.round(g),0,255);
+        d[i+2]=clamp(Math.round(b),0,255);
+        d[i+3]=255;
+      }
+    }
+    ctx.putImageData(img,0,0); diff.update(false);
+    diff.wrapU=diff.wrapV=BABYLON.Texture.WRAP_ADDRESSMODE;
+    diff.anisotropicFilteringLevel=4;
+    const bumpStrength=planet.id==="ignis"?4.6:planet.id==="lysara"?3.0:2.2;
+    const bump=buildNormalFromHeight(hArr,S,bumpStrength,`groundBump-${planet.id}`);
+    return {diff,bump};
+  }
+  function createBasinTextures(kind, seed){
+    const S=256;
+    const tex=new BABYLON.DynamicTexture(`basinTex-${kind}`,{width:S,height:S},scene,false);
+    const ctx=tex.getContext(), img=ctx.createImageData(S,S), d=img.data;
+    const hArr=new Float32Array(S*S);
+    for(let y=0;y<S;y++){
+      const v=y/S;
+      for(let x=0;x<S;x++){
+        const u=x/S, idx=y*S+x, i=idx*4;
+        const n1=tileFbm(u,v,4,4,seed+77);
+        const n2=tileFbm(u,v,8,3,seed+211);
+        if(kind==="lava"){
+          // Dark cooled basalt crust split by bright blazing magma veins
+          const ridge=1-Math.abs(n1*2-1);
+          const vein=Math.pow(clamp((ridge-0.56)/0.44,0,1),1.6);
+          const core=Math.pow(clamp((ridge-0.82)/0.18,0,1),1.4);
+          const r=46+vein*209+core*12;
+          const g=16+vein*112+core*128;
+          const b=10+vein*18+core*110;
+          d[i]=clamp(Math.round(r),0,255);d[i+1]=clamp(Math.round(g),0,255);d[i+2]=clamp(Math.round(b),0,255);d[i+3]=255;
+          hArr[idx]=1-vein*0.7;
+        }else{
+          // Translucent glacial lake ice with crisp pale fracture lines
+          const crack=Math.max(0,0.09-Math.abs(n1*2-1))/0.09;
+          const frost=Math.max(0,n2-0.45)*1.5;
+          const r=92+frost*95+crack*110;
+          const g=162+frost*65+crack*72;
+          const b=210+frost*38+crack*38;
+          d[i]=clamp(Math.round(r),0,255);d[i+1]=clamp(Math.round(g),0,255);d[i+2]=clamp(Math.round(b),0,255);d[i+3]=255;
+          hArr[idx]=n2*0.4-crack*0.65;
+        }
+      }
+    }
+    ctx.putImageData(img,0,0); tex.update(false);
+    tex.wrapU=tex.wrapV=BABYLON.Texture.WRAP_ADDRESSMODE;
+    tex.uScale=tex.vScale=kind==="lava"?42:34;
+    tex.anisotropicFilteringLevel=4;
+    const bump=kind==="ice"?buildNormalFromHeight(hArr,S,3.2,`basinBump-${kind}`):null;
+    if(bump){bump.uScale=bump.vScale=34;}
+    return {tex,bump};
+  }
   function createTerrain(){
-    const size=WORLD_SIZE, n=TERRAIN_RES, positions=[], indices=[], normals=[], uvs=[];
+    const size=WORLD_SIZE, n=TERRAIN_RES, positions=[], indices=[], normals=[], uvs=[], colors=[];
     const grid=new Float32Array((n+1)*(n+1));
     for(let iz=0;iz<=n;iz++) for(let ix=0;ix<=n;ix++){
       const x=(ix/n-.5)*size, z=(iz/n-.5)*size;
       const h=currentPlanet.heightFn(x,z);
       grid[iz*(n+1)+ix]=h;
-      positions.push(x,h,z); uvs.push(ix/n*110,iz/n*110);
+      positions.push(x,h,z); uvs.push(ix/n*85,iz/n*85);
       if(ix<n&&iz<n){const a=iz*(n+1)+ix,b=a+1,c=a+n+1,d=c+1;indices.push(a,b,c,b,d,c);}
     }
     BABYLON.VertexData.ComputeNormals(positions,indices,normals);
-    const vd=new BABYLON.VertexData(); vd.positions=positions;vd.indices=indices;vd.normals=normals;vd.uvs=uvs;
+    // Bake height & slope vertex colors so valleys, cliffs, peaks and shorelines blend seamlessly in 1 draw call
+    const p=currentPlanet, mix=(a,b,t)=>a+(b-a)*t;
+    const palette=p.id==="lysara"
+      ? {low:[0.30,0.44,0.34], mid:[0.44,0.62,0.42], alt:[0.62,0.67,0.43], cliff:[0.48,0.47,0.40], peak:[0.58,0.63,0.60]}
+      : p.id==="ignis"
+      ? {low:[0.28,0.16,0.12], mid:[0.34,0.22,0.17], alt:[0.48,0.29,0.21], cliff:[0.22,0.16,0.15], peak:[0.54,0.38,0.30]}
+      : {low:[0.56,0.72,0.84], mid:[0.74,0.84,0.92], alt:[0.64,0.76,0.88], cliff:[0.42,0.55,0.69], peak:[0.90,0.95,0.99]};
+    for(let i=0;i<(n+1)*(n+1);i++){
+      const x=positions[i*3], h=positions[i*3+1], z=positions[i*3+2];
+      const ny=Math.abs(normals[i*3+1]);
+      const slope=clamp((1-ny)*4.2,0,1);
+      const macro=clamp(0.5+0.32*Math.sin(x*0.0042+z*0.0029)+0.18*Math.cos(x*0.0085-z*0.0071),0,1);
+      let r=mix(palette.mid[0],palette.alt[0],macro);
+      let g=mix(palette.mid[1],palette.alt[1],macro);
+      let b=mix(palette.mid[2],palette.alt[2],macro);
+      const lowT=clamp((0-h)/16,0,1);
+      r=mix(r,palette.low[0],lowT*0.72);g=mix(g,palette.low[1],lowT*0.72);b=mix(b,palette.low[2],lowT*0.72);
+      const peakT=clamp((h-20)/30,0,1);
+      r=mix(r,palette.peak[0],peakT*0.75);g=mix(g,palette.peak[1],peakT*0.75);b=mix(b,palette.peak[2],peakT*0.75);
+      const cliffT=clamp((slope-0.18)/0.5,0,1);
+      r=mix(r,palette.cliff[0],cliffT*0.88);g=mix(g,palette.cliff[1],cliffT*0.88);b=mix(b,palette.cliff[2],cliffT*0.88);
+      colors.push(r,g,b,1);
+    }
+    const vd=new BABYLON.VertexData(); vd.positions=positions;vd.indices=indices;vd.normals=normals;vd.uvs=uvs;vd.colors=colors;
     terrain=new BABYLON.Mesh("planet-terrain",scene);vd.applyToMesh(terrain);
     terrainGrid={planetId:currentPlanet.id,n,size,h:grid};
     terrain.parent=worldRoot;
+    const {diff,bump}=createBiomeTextures(p);
+    materials.ground.diffuseColor=new BABYLON.Color3(1,1,1);
+    materials.ground.diffuseTexture=diff;
+    materials.ground.bumpTexture=bump;
+    materials.ground.bumpTexture.level=p.id==="ignis"?0.95:p.id==="lysara"?0.72:0.55;
+    materials.ground.specularColor=p.id==="glacies"?new BABYLON.Color3(0.32,0.38,0.44):p.id==="ignis"?new BABYLON.Color3(0.18,0.12,0.10):new BABYLON.Color3(0.06,0.08,0.06);
     terrain.material=materials.ground;
     terrain.material.backFaceCulling=false;
     terrain.checkCollisions=true;terrain.isPickable=true;
+    terrain.freezeWorldMatrix();
 
     basinMat=null;
     if(currentPlanet.basin==="lava"){
       const lava=BABYLON.MeshBuilder.CreateGround("lava-basin",{width:size,height:size},scene);
       lava.parent=worldRoot;lava.position.y=currentPlanet.basinLevel??-10.5;lava.isPickable=false;
+      const {tex}=createBasinTextures("lava",p.seed);
       basinMat=new BABYLON.StandardMaterial("lavaMat",scene);
-      basinMat.diffuseColor=BABYLON.Color3.FromHexString("#ff4814");
-      basinMat.emissiveColor=BABYLON.Color3.FromHexString("#d9320a");
-      basinMat.specularColor=new BABYLON.Color3(0.4,0.2,0.1);
+      basinMat.diffuseTexture=tex;
+      basinMat.emissiveTexture=tex;
+      basinMat.diffuseColor=new BABYLON.Color3(0.25,0.12,0.08);
+      basinMat.emissiveColor=new BABYLON.Color3(0.05,0.01,0);
+      basinMat.specularColor=new BABYLON.Color3(0.45,0.22,0.1);
       lava.material=basinMat;
+      lava.freezeWorldMatrix();
     }else if(currentPlanet.basin==="ice"){
       const ice=BABYLON.MeshBuilder.CreateGround("ice-basin",{width:size,height:size},scene);
       ice.parent=worldRoot;ice.position.y=currentPlanet.basinLevel??-9.5;ice.isPickable=false;
+      const {tex,bump}=createBasinTextures("ice",p.seed);
       basinMat=new BABYLON.StandardMaterial("iceMat",scene);
-      basinMat.diffuseColor=BABYLON.Color3.FromHexString("#7cc8ed");
-      basinMat.emissiveColor=BABYLON.Color3.FromHexString("#205c80");
-      basinMat.specularColor=new BABYLON.Color3(0.8,0.9,1);
-      basinMat.alpha=0.82;
+      basinMat.diffuseTexture=tex;
+      basinMat.bumpTexture=bump;
+      basinMat.bumpTexture.level=0.7;
+      basinMat.diffuseColor=new BABYLON.Color3(1,1,1);
+      basinMat.emissiveColor=new BABYLON.Color3(0.08,0.22,0.34);
+      basinMat.specularColor=new BABYLON.Color3(0.85,0.92,1);
+      basinMat.specularPower=48;
+      basinMat.alpha=0.86;
       ice.material=basinMat;
+      ice.freezeWorldMatrix();
     }
 
     // Scattered rock placements across the giant planet (swapped for real Quaternius GLB rocks)
@@ -1575,7 +1756,11 @@
       if(openMapCanvasRef)drawSurfaceMap(openMapCanvasRef);
       if(openSystemCanvasRef)drawSystemMap(openSystemCanvasRef);
     }
-    if(basinMat&&currentPlanet.basin==="lava"){const glow=0.72+Math.sin(time*1.6)*0.15;basinMat.emissiveColor.set(0.85*glow,0.22*glow,0.04*glow);}
+    if(basinMat&&currentPlanet.basin==="lava"){
+      const glow=0.72+Math.sin(time*1.6)*0.28;
+      basinMat.emissiveColor.set(0.08*glow,0.015*glow,0);
+      if(basinMat.emissiveTexture){basinMat.emissiveTexture.uOffset=(time*0.012)%1;basinMat.emissiveTexture.vOffset=(time*0.007)%1;}
+    }
     fauna.forEach((o,i)=>{o.position.x+=Math.sin(time*.25+i)*dt*.08;o.position.z+=Math.cos(time*.2+i)*dt*.08;o.position.y=walkHeight(o.position.x,o.position.z);});
     targetScanTimer-=dt;
     if(!state.flying&&!state.dead&&targetScanTimer<=0){
