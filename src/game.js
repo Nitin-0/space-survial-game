@@ -145,9 +145,12 @@
   const angleDelta = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2; return d; };
   const assetCache = new Map();
   const MOUSE_SENSITIVITY = 0.0022;
+  let playerBodyNodes = [];
+  let fpWeaponRig = null, fpSway = { x: 0, y: 0, bobT: 0, kick: 0 };
   const camState = {
     yaw: Math.PI, pitch: 0.16, radius: 8.5,
     shipYawOffset: 0, shipPitch: 0.16, shipRadius: 15.5,
+    fpMode: false,
     dragging: false, lastX: 0, lastY: 0
   };
   const shipPhys = {
@@ -197,13 +200,15 @@
 
     createPlayer();
     createShip();
-    createWeapons();
     camera = new BABYLON.TargetCamera("lockedCamera", new BABYLON.Vector3(0, 5, 8.5), scene);
     // Reverse depth buffer + a sane near plane: far hills and slopes no longer z-fight or
     // "swallow" trees/rocks at distance (minZ 0.2 / maxZ 20000 had very poor depth precision).
     camera.minZ = 0.35;
     camera.maxZ = 40000;
     scene.activeCamera = camera;
+    // Clear depth only for rendering group 1 so the FPS gun viewmodel never clips into terrain or rocks
+    scene.setRenderingAutoClearDepthStencil(1, true, true, false);
+    createWeapons();
     loadPlanet(0, true);
     updateCamera(0);
     scene.onBeforeRenderObservable.add(update);
@@ -242,6 +247,17 @@
           shipRoot.position.z-Math.cos(yaw)*hDist
         );
       }
+    }else if(camState.fpMode){
+      const yaw=camState.yaw;
+      const lookPitch=clamp(-camState.pitch+weaponState.recoil,-1.05,1.05);
+      const fwd=new BABYLON.Vector3(Math.sin(yaw)*Math.cos(lookPitch),Math.sin(lookPitch),Math.cos(yaw)*Math.cos(lookPitch));
+      const moving=keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD||keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight;
+      if(moving&&playerPhys.grounded)fpSway.bobT+=dt*(playerPhys.sprinting?12:8.2);
+      const bobY=moving&&playerPhys.grounded?Math.sin(fpSway.bobT*2)*(playerPhys.sprinting?0.055:0.032):Math.sin(time*1.8)*0.008;
+      camPos=new BABYLON.Vector3(playerRoot.position.x,playerRoot.position.y+1.65+bobY,playerRoot.position.z);
+      target=camPos.add(fwd.scale(24));
+      playerRoot.rotation.y=yaw;
+      targetFov=playerPhys.sprinting&&moving?1.04:0.96;
     }else{
       const yaw=camState.yaw;
       const pitch=Math.max(-0.7,camState.pitch-weaponState.recoil); // recoil kicks the view up
@@ -259,7 +275,7 @@
         target.z-Math.cos(yaw)*hDist
       );
     }
-    const minCamY=heightAt(camPos.x,camPos.z)+1.0;
+    const minCamY=heightAt(camPos.x,camPos.z)+(camState.fpMode&&!state.flying?0.9:1.0);
     if(camPos.y<minCamY)camPos.y=minCamY;
     if(camShake>0.001){
       camPos.x+=(Math.random()-.5)*camShake;camPos.y+=(Math.random()-.5)*camShake;camPos.z+=(Math.random()-.5)*camShake;
@@ -270,6 +286,45 @@
     aimOrigin.copyFrom(camPos);
     target.subtractToRef(camPos,aimDir);aimDir.normalize();
     camera.fov=BABYLON.Scalar.Lerp(camera.fov,targetFov,dt>0?Math.min(1,dt*6):1);
+    updateFPWeaponView(dt);
+  }
+  function setPlayerBodyVisible(vis){
+    playerBodyNodes.forEach(n=>{if(n&&!n.isDisposed?.())n.setEnabled(vis);});
+    if(weaponState.mount&&!weaponState.mount.isDisposed?.()){
+      weaponState.mount.setEnabled(vis);
+    }
+  }
+  function toggleFirstPerson(){
+    if(state.flying)return;
+    camState.fpMode=!camState.fpMode;
+    setPlayerBodyVisible(!camState.fpMode);
+    if(fpWeaponRig)fpWeaponRig.setEnabled(camState.fpMode&&!state.dead);
+    if(camState.fpMode){
+      camState.pitch=clamp(camState.pitch,-0.9,0.9);
+      toast("VIEW — FIRST PERSON (Q TO TOGGLE)");
+    }else{
+      toast("VIEW — THIRD PERSON (Q TO TOGGLE)");
+    }
+    updateCamera(0);
+  }
+  function updateFPWeaponView(dt){
+    if(!fpWeaponRig)return;
+    const active=camState.fpMode&&!state.flying&&!state.dead;
+    fpWeaponRig.setEnabled(active);
+    if(!active)return;
+    const w=WEAPONS[weaponState.index], g=weaponState.guns[weaponState.index];
+    if(!g||!g.fpRoot)return;
+    const o=w.fpOffset||{x:0.28,y:-0.22,z:0.80,rx:0,ry:-0.04,rz:0};
+    const moving=keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD||keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight;
+    const bobAmp=moving&&playerPhys.grounded?(playerPhys.sprinting?0.022:0.012):0.003;
+    const bx=Math.cos(fpSway.bobT)*bobAmp;
+    const by=Math.abs(Math.sin(fpSway.bobT))*bobAmp*1.15;
+    fpSway.x=BABYLON.Scalar.Lerp(fpSway.x,0,Math.min(1,dt*10));
+    fpSway.y=BABYLON.Scalar.Lerp(fpSway.y,0,Math.min(1,dt*10));
+    fpSway.kick*=Math.exp(-12*Math.max(dt,0.016));
+    const reloadT=weaponState.reloading>0?Math.sin(Math.min(1,weaponState.reloading/w.reload)*Math.PI):0;
+    g.fpRoot.position.set(o.x+bx+fpSway.x,o.y-by+fpSway.y-reloadT*0.18,o.z-fpSway.kick*0.10);
+    g.fpRoot.rotation.set(o.rx-fpSway.kick*0.16-reloadT*0.65,o.ry+fpSway.x*0.9,o.rz+reloadT*0.22);
   }
   canvas.addEventListener("pointerdown",e=>{
     if(state.paused||e.button!==0)return;
@@ -285,7 +340,8 @@
       camState.shipPitch=Math.max(-0.42,Math.min(0.85,camState.shipPitch+dy*MOUSE_SENSITIVITY));
     }else{
       camState.yaw+=dx*MOUSE_SENSITIVITY;
-      camState.pitch=Math.max(-0.48,Math.min(1.05,camState.pitch+dy*MOUSE_SENSITIVITY));
+      camState.pitch=Math.max(camState.fpMode?-0.9:-0.48,Math.min(camState.fpMode?0.9:1.05,camState.pitch+dy*MOUSE_SENSITIVITY));
+      if(camState.fpMode){fpSway.x=clamp(fpSway.x-dx*0.001,-0.045,0.045);fpSway.y=clamp(fpSway.y+dy*0.0008,-0.035,0.035);}
     }
   });
   window.addEventListener("pointerup",()=>{camState.dragging=false;});
@@ -993,6 +1049,7 @@
     // Procedural fallback remains visible if the remote character GLB cannot load.
     const fallback=new BABYLON.TransformNode("explorer fallback model",scene);
     fallback.parent=playerRoot;
+    playerBodyNodes=[fallback];
     player=BABYLON.MeshBuilder.CreateCapsule("explorer",{height:2.1,radius:.48},scene);
     player.parent=fallback;player.position.y=1.05;player.material=materials.player;
     const torso=BABYLON.MeshBuilder.CreateBox("suit chest",{width:.82,height:.8,depth:.48},scene);
@@ -1026,6 +1083,8 @@
         }
       });
       fallback.setEnabled(false);
+      playerBodyNodes=[modelRoot];
+      modelRoot.setEnabled(!camState.fpMode&&!state.flying);
       setPlayerAnim("idle",true);
       const hand=(result.transformNodes||[]).find(t=>/righthand$/i.test(t.name.replace(/[^a-z]/gi,"")));
       if(hand)attachGunToHand(hand);
@@ -1286,6 +1345,7 @@
     if(e.repeat)return;
     if(state.dead&&e.code!=="Escape")return;
     if(e.code==="KeyE"&&!state.flying)scanTarget();
+    if(e.code==="KeyQ"&&!state.flying)toggleFirstPerson();
     if(e.code==="KeyF"){if(state.flying)firePlasmaCannons();else collectTarget();}
     if(e.code==="KeyG")toggleFlight();
     if(e.code==="KeyB"&&state.flying){
@@ -1318,6 +1378,8 @@
     shipPhys.boosting=false;shipPhys.braking=false;
     parkShip(shipRoot.position.x,shipRoot.position.z,shipRoot.rotation.y);
     playerRoot.setEnabled(true);
+    setPlayerBodyVisible(!camState.fpMode);
+    if(fpWeaponRig)fpWeaponRig.setEnabled(camState.fpMode&&!state.dead);
     playerPhys.vy=0;playerPhys.knock.set(0,0,0);
     const sideX=Math.cos(shipRoot.rotation.y)*5.5,sideZ=-Math.sin(shipRoot.rotation.y)*5.5;
     playerRoot.position.set(shipRoot.position.x+sideX,0,shipRoot.position.z+sideZ);
@@ -1346,6 +1408,7 @@
       shipRoot.position.y+=1.6;
       shipRoot.rotation.set(0,playerRoot.rotation.y,0);
       playerRoot.setEnabled(false);
+      if(fpWeaponRig)fpWeaponRig.setEnabled(false);
       camState.shipYawOffset=0;camState.shipPitch=0.16;camState.shipRadius=15.5;
       updateCamera(0);
       $("flightHud").classList.add("active");
@@ -1743,6 +1806,7 @@
     const shell=$("game-shell");
     shell.classList.toggle("flying",!!state.flying);
     shell.classList.toggle("cam-cockpit",!!state.flying&&shipPhys.camMode===1);
+    shell.classList.toggle("fp-mode",!!camState.fpMode&&!state.flying);
     const pos=state.flying&&shipRoot?shipRoot.position:playerRoot.position;
     $("coords").textContent=`X ${pos.x>=0?"+":""}${pos.x.toFixed(1)} / Z ${pos.z>=0?"+":""}${pos.z.toFixed(1)}`;
     skyPlanets.forEach((sp,i)=>{sp.mesh.rotation.y+=dt*(0.03+i*0.012);});
@@ -2418,13 +2482,16 @@
   const WEAPONS=[
     {id:"pulse",name:"VX-9 PULSE RIFLE",short:"PULSE RIFLE",url:GUN_BASE+"AR_1.glb",length:0.8,flip:false,
      mag:30,cellsPerRound:1,fireRate:0.095,auto:true,speed:150,gravityScale:0.12,drag:0,damage:13,impulse:240,spread:0.010,
-     size:0.12,life:2.2,recoil:0.012,kick:0.25,reload:1.4,color:"#4ff0ff"},
+     size:0.12,life:2.2,recoil:0.012,kick:0.25,reload:1.4,color:"#4ff0ff",
+     fpScale:0.78,fpOffset:{x:0.27,y:-0.20,z:0.82,rx:0,ry:-0.05,rz:0}},
     {id:"plasma",name:"HX-3 PLASMA LAUNCHER",short:"PLASMA LAUNCHER",url:GUN_BASE+"Grenade_1.glb",length:0.85,flip:false,
      mag:5,cellsPerRound:4,fireRate:0.75,auto:false,speed:30,gravityScale:1,drag:0.12,damage:85,blastRadius:8,impulse:2600,
-     bounce:0.42,fuse:2.6,spread:0.004,size:0.3,life:7,recoil:0.05,kick:1.6,reload:2.3,color:"#ff8a2a"},
+     bounce:0.42,fuse:2.6,spread:0.004,size:0.3,life:7,recoil:0.05,kick:1.6,reload:2.3,color:"#ff8a2a",
+     fpScale:0.80,fpOffset:{x:0.29,y:-0.21,z:0.82,rx:0.02,ry:-0.06,rz:0}},
     {id:"rail",name:"RL-1 RAIL LANCE",short:"RAIL LANCE",url:GUN_BASE+"Sniper_1.glb",length:1.15,flip:false,
      mag:4,cellsPerRound:6,fireRate:1.05,auto:false,speed:360,gravityScale:1,drag:0,damage:110,impulse:2400,pierce:3,
-     spread:0,size:0.09,life:1.4,recoil:0.09,kick:3,reload:2.6,color:"#c27bff"}
+     spread:0,size:0.09,life:1.4,recoil:0.09,kick:3,reload:2.6,color:"#c27bff",
+     fpScale:0.74,fpOffset:{x:0.26,y:-0.19,z:0.98,rx:0,ry:-0.03,rz:0}}
   ];
   const GRIP={x:0,y:0.08,z:0.03,rx:Math.PI/2,ry:0,rz:0}; // gun pose relative to the explorer's right hand (metres / radians)
   const weaponState={index:0,ammo:WEAPONS.map(w=>w.mag),cooldown:0,reloading:0,recoil:0,latched:false,mouseTrigger:false,
@@ -2436,10 +2503,17 @@
   const projBase={};let debrisBase=null,sparkBase=null,pickupMats=null,hbMats=null;
 
   /* ---------- weapons ---------- */
+  function setGroupRecursive(node, gid){
+    if(node.renderingGroupId!==undefined)node.renderingGroupId=gid;
+    if(node.getChildMeshes)node.getChildMeshes().forEach(m=>{m.renderingGroupId=gid;m.isPickable=false;});
+  }
   function createWeapons(){
     const mount=new BABYLON.TransformNode("gun-mount",scene);
     mount.parent=playerRoot;mount.position.set(0.34,1.05,0.38); // used with the procedural fallback explorer
     weaponState.mount=mount;
+    fpWeaponRig=new BABYLON.TransformNode("fp-weapon-rig",scene);
+    fpWeaponRig.parent=camera;
+    fpWeaponRig.setEnabled(false);
     WEAPONS.forEach((w,i)=>{
       const root=new BABYLON.TransformNode(`gun-${w.id}`,scene);root.parent=mount;
       const fbMat=mat(`gun-fb-${w.id}`,"#2c3a40",w.color,0.4);
@@ -2451,10 +2525,23 @@
       const flash=BABYLON.MeshBuilder.CreateSphere(`flash-${w.id}`,{diameter:0.32,segments:6},scene);
       flash.material=fm;flash.parent=muzzle;flash.isPickable=false;flash.setEnabled(false);
       root.setEnabled(i===weaponState.index);
-      weaponState.guns.push({root,muzzle,flash,fb});
+
+      // Dedicated First-Person Viewmodel gun (renderingGroupId = 1 so it never clips into terrain/rocks)
+      const fpRoot=new BABYLON.TransformNode(`fp-gun-${w.id}`,scene);fpRoot.parent=fpWeaponRig;
+      fpRoot.scaling.setAll(w.fpScale||0.74);
+      const fpFb=BABYLON.MeshBuilder.CreateBox(`fp-gun-fallback-${w.id}`,{width:0.09,height:0.13,depth:w.length},scene);
+      fpFb.parent=fpRoot;fpFb.material=fbMat;fpFb.isPickable=false;fpFb.renderingGroupId=1;
+      const fpMuzzle=new BABYLON.TransformNode(`fp-muzzle-${w.id}`,scene);fpMuzzle.parent=fpRoot;fpMuzzle.position.set(0,0.04,w.length*0.54);
+      const fpFlash=BABYLON.MeshBuilder.CreateSphere(`fp-flash-${w.id}`,{diameter:0.24,segments:6},scene);
+      fpFlash.material=fm;fpFlash.parent=fpMuzzle;fpFlash.isPickable=false;fpFlash.renderingGroupId=1;fpFlash.setEnabled(false);
+      fpRoot.setEnabled(i===weaponState.index);
+
+      weaponState.guns.push({root,muzzle,flash,fb,fpRoot,fpMuzzle,fpFlash,fpFb});
       loadContainerWithFallback(w.url).then(c=>{
         const inst=c.instantiateModelsToScene(n=>`${w.id}-${n}`,false);
         const model=normalizeGun(inst,w);model.parent=root;fb.dispose();
+        const fpInst=c.instantiateModelsToScene(n=>`fp-${w.id}-${n}`,false);
+        const fpModel=normalizeGun(fpInst,w);fpModel.parent=fpRoot;fpModel.rotation.y+=Math.PI;setGroupRecursive(fpModel,1);fpFb.dispose();
       }).catch(err=>console.warn(`Gun model unavailable (${w.id}); using fallback.`,err));
       // projectile template
       const pm=new BABYLON.StandardMaterial(`projMat-${w.id}`,scene);
@@ -2509,7 +2596,7 @@
   function selectWeapon(i){
     const ws=weaponState;if(i===ws.index||!WEAPONS[i])return;
     ws.index=i;ws.reloading=0;ws.cooldown=0.25;
-    ws.guns.forEach((g,k)=>g.root.setEnabled(k===i));
+    ws.guns.forEach((g,k)=>{g.root.setEnabled(k===i);if(g.fpRoot)g.fpRoot.setEnabled(k===i);});
     toast(`${WEAPONS[i].name} EQUIPPED`);
   }
   function startReload(){
@@ -2532,7 +2619,7 @@
       if(t<0||t>best)continue;
       if(oc.subtract(d.scale(t)).length()<m.radius*1.1)best=t;
     }
-    for(let t=camState.radius;t<best;t+=2){
+    for(let t=camState.fpMode?1.2:camState.radius;t<best;t+=2){
       const p=o.add(d.scale(t));
       if(p.y<heightAt(p.x,p.z)){
         let lo=t-2,hi=t;
@@ -2549,9 +2636,14 @@
     ws.ammo[ws.index]--;ws.cooldown=w.fireRate;ws.aimHold=1.4;
     const yaw=camState.yaw;playerRoot.rotation.y=yaw;
     const g=ws.guns[ws.index];
-    const shoulder=new V3(playerRoot.position.x+Math.cos(yaw)*0.35+Math.sin(yaw)*0.6,playerRoot.position.y+1.45,playerRoot.position.z-Math.sin(yaw)*0.35+Math.cos(yaw)*0.6);
-    const muzzle=g.muzzle.getAbsolutePosition().clone();
-    const origin=V3.Distance(muzzle,shoulder)<1.4?muzzle:shoulder;
+    let origin;
+    if(camState.fpMode&&g.fpMuzzle){
+      origin=g.fpMuzzle.getAbsolutePosition().clone();
+    }else{
+      const shoulder=new V3(playerRoot.position.x+Math.cos(yaw)*0.35+Math.sin(yaw)*0.6,playerRoot.position.y+1.45,playerRoot.position.z-Math.sin(yaw)*0.35+Math.cos(yaw)*0.6);
+      const muzzle=g.muzzle.getAbsolutePosition().clone();
+      origin=V3.Distance(muzzle,shoulder)<1.4?muzzle:shoulder;
+    }
     let dir=computeAimPoint().subtract(origin);
     if(dir.lengthSquared()<1)dir=aimDir.clone();
     dir.normalize();
@@ -2559,9 +2651,11 @@
     if(w.spread){dir.x+=(Math.random()-.5)*2*w.spread;dir.y+=(Math.random()-.5)*2*w.spread;dir.z+=(Math.random()-.5)*2*w.spread;dir.normalize();}
     spawnProjectile(w,origin,dir.scale(w.speed));
     ws.recoil=Math.min(0.25,ws.recoil+w.recoil);
+    fpSway.kick=Math.min(1.5,fpSway.kick+0.55+w.kick*0.22);
     camShake=Math.max(camShake,w.kick*0.05);
     playerPhys.knock.subtractInPlace(new V3(dir.x,0,dir.z).scale(w.kick)); // recoil momentum (Newton's 3rd law)
-    g.flash.setEnabled(true);g.flash.scaling.setAll(0.7+Math.random()*0.6);ws.flashT=0.05;
+    const activeFlash=camState.fpMode&&g.fpFlash?g.fpFlash:g.flash;
+    activeFlash.setEnabled(true);activeFlash.scaling.setAll(0.7+Math.random()*0.6);ws.flashT=0.05;
     if(ws.ammo[ws.index]===0)setTimeout(startReload,250);
   }
   function updateWeapons(dt){
@@ -2570,7 +2664,7 @@
     ws.recoil*=Math.exp(-7*dt);
     ws.aimHold=Math.max(0,ws.aimHold-dt);
     if(ws.reloading>0){ws.reloading-=dt;if(ws.reloading<=0)finishReload();}
-    if(ws.flashT>0){ws.flashT-=dt;if(ws.flashT<=0)ws.guns.forEach(g=>g.flash.setEnabled(false));}
+    if(ws.flashT>0){ws.flashT-=dt;if(ws.flashT<=0)ws.guns.forEach(g=>{g.flash.setEnabled(false);if(g.fpFlash)g.fpFlash.setEnabled(false);});}
     const canFire=!state.flying&&!state.dead&&$("panelWrap").classList.contains("hidden");
     const trigger=canFire&&(ws.mouseTrigger||keys.KeyT);
     if(trigger){if(w.auto||!ws.latched)tryFire();ws.latched=true;ws.aimHold=Math.max(ws.aimHold,0.3);}
