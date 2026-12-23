@@ -13,7 +13,7 @@
   const WORLD_SIZE = 5200;
   const MAP_HALF = WORLD_SIZE / 2;
   const FLIGHT_BOUND = MAP_HALF - 120;
-  const TERRAIN_RES = 220; // grid cells per side (~23.6 m spacing, smooth + fast load)
+  const TERRAIN_RES = 300; // grid cells per side (~17 m spacing: crisp enough for plateau cliffs)
   const G0 = 9.81;
   const PLANETS = [
     {
@@ -32,8 +32,6 @@
       bloomColor: "#d1b57e", bloomEmissive: "#8b6541",
       creature: "#bd9b78",
       floraName: "Lysaran Canopy", mineralName: "Ferrite Formation", faunaName: "Mire Grazer",
-      treeUrl: NATURE_BASE + "CommonTree_1.glb", treeHeight: 9.5,
-      rockUrl: NATURE_BASE + "Rock_1.glb", rockHeight: 3.6,
       planetTex: TEX_BASE + "2k_earth_daymap.jpg",
       ring: false,
       heightFn: (x, z) => {
@@ -68,8 +66,6 @@
       bloomColor: "#ffae5c", bloomEmissive: "#c94b16",
       creature: "#9e6d56",
       floraName: "Ashen Ironwood", mineralName: "Pyrite Cluster", faunaName: "Cinder Strider",
-      treeUrl: NATURE_BASE + "CommonTree_Dead_1.glb", treeHeight: 9.0,
-      rockUrl: NATURE_BASE + "Rock_1.glb", rockHeight: 4.2,
       planetTex: TEX_BASE + "2k_mars.jpg",
       ring: false, basin: "lava", basinLevel: -10.5,
       heightFn: (x, z) => {
@@ -104,8 +100,6 @@
       bloomColor: "#c8f2ff", bloomEmissive: "#5ba8d6",
       creature: "#d8e3ec",
       floraName: "Frostleaf Pine", mineralName: "Cryo Quartz", faunaName: "Tundra Grazer",
-      treeUrl: NATURE_BASE + "PineTree_Snow_1.glb", treeHeight: 11.2,
-      rockUrl: NATURE_BASE + "Rock_Snow_1.glb", rockHeight: 4.0,
       planetTex: TEX_BASE + "2k_neptune.jpg",
       ring: true, ringTex: TEX_BASE + "2k_saturn_ring_alpha.png", basin: "ice", basinLevel: -9.5,
       heightFn: (x, z) => {
@@ -125,6 +119,575 @@
       ]
     }
   ];
+
+  /* ---------- REGION MAP ----------
+     Low-frequency noise splits every planet into readable regions layered over its signature
+     height function: flat PLAINS, cliff-edged PLATEAUS, ridged MOUNTAIN ranges, winding VALLEYS
+     (below the lava/ice line on IGNIS/GLACIES, so they become lava channels and frozen rivers),
+     with the old rolling terrain left in between as HILLS. Pure functions of (x,z): the mesh,
+     the map, prop placement and the region readout all agree without storing anything. */
+  const REGION_KEYS = ["plains", "hills", "plateau", "mountain", "valley"];
+  const REGION_PROFILES = {
+    lysara: {
+      names: { plains: "MOSSFLOW PLAINS", hills: "FUNGAL HIGHLANDS", plateau: "CANOPY TABLELANDS", mountain: "VERDANT SPINE", valley: "MIRE VALLEY" },
+      mountainAmp: 118, plateauTop: 30, terrace: 0, plainsLevel: 2, valleyDepth: 15, valleyFloor: null, hillsK: 0.62
+    },
+    ignis: {
+      names: { plains: "ASH FLATS", hills: "CINDER BADLANDS", plateau: "BASALT MESAS", mountain: "CALDERA RIDGE", valley: "MAGMA RIFT" },
+      mountainAmp: 120, plateauTop: 27, terrace: 8, plainsLevel: -3, valleyDepth: 0, valleyFloor: -15, hillsK: 0.6
+    },
+    glacies: {
+      names: { plains: "WHITE EXPANSE", hills: "TUNDRA HILLS", plateau: "GLACIER SHELF", mountain: "CRYO PEAKS", valley: "FROZEN RIVER" },
+      mountainAmp: 132, plateauTop: 36, terrace: 0, plainsLevel: 1, valleyDepth: 0, valleyFloor: -13.5, hillsK: 0.6, mBias: 0.025
+    }
+  };
+  const REGION_SCALE = 1 / 1050; // one region "cell" is roughly a kilometre across
+  function hash2(ix, iz, seed) {
+    let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ Math.imul(seed, 982451653);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+  function vnoise(x, z, seed) {
+    const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+    const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+    const a = hash2(ix, iz, seed), b = hash2(ix + 1, iz, seed), c = hash2(ix, iz + 1, seed), d = hash2(ix + 1, iz + 1, seed);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  function fbm(x, z, seed, oct = 4) {
+    let s = 0, a = 0.5, f = 1, n = 0;
+    for (let i = 0; i < oct; i++) { s += vnoise(x * f, z * f, seed + i * 31) * a; n += a; a *= 0.5; f *= 2.03; }
+    return s / n;
+  }
+  // Sharp-crested ridges (spines, aretes) rather than round blobs
+  function ridged(x, z, seed, oct = 5) {
+    let s = 0, a = 0.5, f = 1, n = 0, w = 1;
+    for (let i = 0; i < oct; i++) {
+      let r = 1 - Math.abs(vnoise(x * f, z * f, seed + i * 57) * 2 - 1);
+      r *= r; r *= w; w = Math.min(1, Math.max(0, r * 1.7));
+      s += r * a; n += a; a *= 0.5; f *= 2.1;
+    }
+    return s / n;
+  }
+  const sstep = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+  // Region weights at (x,z); `out` is reused to avoid allocations in hot loops.
+  function regionWeights(p, x, z, out = {}) {
+    const sd = p.seed, s = REGION_SCALE;
+    const M = fbm(x * s, z * s, sd + 101, 4);
+    const P = fbm(x * s * 1.7 + 31.7, z * s * 1.7 - 12.3, sd + 202, 4);
+    const V = fbm(x * s * 1.25 - 7.1, z * s * 1.25 + 4.4, sd + 303, 4);
+    const mb = REGION_PROFILES[p.id].mBias || 0;
+    const mountain = sstep(0.55 + mb, 0.66 + mb, M);
+    // Plateau rims: mostly sharp cliffs, softened in places into climbable ramps
+    const ramp = 0.008 + 0.05 * sstep(0.45, 0.75, fbm(x * s * 5, z * s * 5, sd + 404, 2));
+    const plateau = sstep(0.585 - ramp, 0.585 + ramp, P) * (1 - sstep(0.47, 0.56, M));
+    const plains = sstep(0.47, 0.39, M) * (1 - plateau);
+    const line = 1 - Math.abs(V * 2 - 1);
+    const valley = sstep(0.9, 0.975, line) * (1 - mountain * 0.35);
+    out.mountain = mountain; out.plateau = plateau; out.plains = plains; out.valley = valley;
+    out.hills = Math.max(0, 1 - Math.max(mountain, plateau, plains, valley));
+    out.M = M;
+    return out;
+  }
+  const _rw = {};
+  function shapeTerrain(p, x, z) {
+    const prof = REGION_PROFILES[p.id], base = p.baseHeightFn(x, z);
+    const w = regionWeights(p, x, z, _rw), s = REGION_SCALE;
+    let h = base * prof.hillsK;
+    // Plains: broad, almost level ground with a faint swell
+    h += (prof.plainsLevel + base * 0.1 + (fbm(x * s * 9, z * s * 9, p.seed + 505, 2) - 0.5) * 4 - h) * w.plains;
+    // Mountain ranges: ridged spines that rise out of the hills
+    if (w.mountain > 0) h += w.mountain * prof.mountainAmp * (0.22 + 0.78 * Math.pow(ridged(x * s * 3.4, z * s * 3.4, p.seed + 606), 1.25));
+    // Plateaus: flat-topped tablelands (terraced mesas on IGNIS)
+    if (w.plateau > 0) {
+      let top = prof.plateauTop + (fbm(x * s * 6, z * s * 6, p.seed + 707, 2) - 0.5) * 5;
+      if (prof.terrace) top = Math.round(top / prof.terrace) * prof.terrace + (top % prof.terrace) * 0.12;
+      h += (Math.max(h, top) - h) * w.plateau;
+    }
+    // Valleys: winding channels; on lava/ice worlds they drop below the basin line
+    if (w.valley > 0) {
+      const floor = prof.valleyFloor != null ? Math.min(h, prof.valleyFloor) : h - prof.valleyDepth;
+      h += (floor - h) * w.valley;
+    }
+    // Landing zone keeps the original, gently flattened terrain
+    const d = Math.hypot(x, z);
+    if (d < 340) h = base + (h - base) * sstep(110, 340, d);
+    return h;
+  }
+  function regionAt(p, x, z) {
+    const w = regionWeights(p, x, z, {});
+    let best = "hills", bw = w.hills;
+    for (const k of REGION_KEYS) if (w[k] > bw) { bw = w[k]; best = k; }
+    return best;
+  }
+  function regionName(p, x, z) { return Math.hypot(x, z) < 190 ? "LANDING ZONE" : REGION_PROFILES[p.id].names[regionAt(p, x, z)]; }
+  PLANETS.forEach(p => { p.baseHeightFn = p.heightFn; p.heightFn = (x, z) => shapeTerrain(p, x, z); });
+
+  /* ---------- SURFACE PROPS ----------
+     Trees grow in forest clusters, rocks gather in boulder fields and scree, minerals run in veins
+     and grazers move in herds, all steered by the region map. Every model is drawn as ONE
+     thin-instanced mesh per sub-mesh (a handful of draw calls for thousands of props) and only the
+     instances within view range are uploaded. Grass, flowers and pebbles are generated per
+     12 m cell around the player from a cell hash, so they're stable as you walk and cost nothing
+     far away. Trees and big rocks are solid. */
+  const PROP_SETS = {
+    lysara: {
+      trees: [
+        { file: "CommonTree_1", h: 9.5, w: 3, name: "Lysaran Canopy" },
+        { file: "CommonTree_2", h: 10.5, w: 2, name: "Lysaran Canopy" },
+        { file: "CommonTree_4", h: 8.2, w: 2, name: "Lysaran Canopy" },
+        { file: "Willow_2", h: 9.5, w: 0.3, wet: 5, name: "Mire Willow" },
+        { file: "PineTree_2", h: 12.5, w: 0.2, high: 5, name: "Ridge Pine" }
+      ],
+      rocks: [{ file: "Rock_Moss_1" }, { file: "Rock_Moss_4" }, { file: "Rock_Moss_6" }, { file: "Rock_2" }, { file: "Rock_6" }], rockH: 3.3,
+      decor: [{ file: "Bush_1", h: 1.6, w: 3 }, { file: "BushBerries_1", h: 1.4, w: 2 }, { file: "TreeStump_Moss", h: 1.0, w: 1 }, { file: "WoodLog_Moss", h: 0.9, w: 1 }],
+      cover: [{ file: "Grass", h: 0.7, w: 5, meadow: 1, wide: 1.8, tint: "#5b8a43" }, { file: "Grass_Short", h: 0.42, w: 4, wide: 2, tint: "#66924a" },
+              { file: "Flowers", h: 0.6, w: 1.5, meadow: 3 }, { file: "Plant_1", h: 0.8, w: 1, tint: "#5f8f4e" }, { file: "Plant_3", h: 1.0, w: 0.8, tint: "#557f45" },
+              { file: "Rock_3", h: 0.32, w: 0.8, pebble: 1 }],
+      forest: { clusters: 56, lone: 90, w: { plains: 0.3, hills: 1, plateau: 0.75, mountain: 0.4, valley: 1.2 } },
+      boulders: { fields: 30, lone: 150, w: { plains: 0.25, hills: 0.6, plateau: 0.9, mountain: 1.2, valley: 0.5 } },
+      cover_w: { plains: 1, hills: 0.75, plateau: 0.65, mountain: 0.22, valley: 0.9 },
+      herd: { plains: 1, hills: 0.5, valley: 0.6 }
+    },
+    ignis: {
+      trees: [
+        { file: "CommonTree_Dead_1", h: 9, w: 3, name: "Ashen Ironwood" },
+        { file: "CommonTree_Dead_3", h: 7.5, w: 2, name: "Ashen Ironwood" },
+        { file: "BirchTree_Dead_2", h: 8.5, w: 1.5, name: "Charred Spire" },
+        { file: "Willow_Dead_3", h: 6.5, w: 0.3, wet: 3, name: "Cinder Willow" }
+      ],
+      rocks: [{ file: "Rock_1", tint: "#4a3c37" }, { file: "Rock_3", tint: "#3e3431" }, { file: "Rock_4", tint: "#56443b" }, { file: "Rock_7", tint: "#463936" }], rockH: 4.0,
+      decor: [{ file: "TreeStump", h: 1.0, w: 2 }, { file: "WoodLog", h: 0.8, w: 2 }, { file: "Bush_2", h: 1.1, w: 1, tint: "#5a4134" }],
+      cover: [{ file: "Rock_5", h: 0.3, w: 4, pebble: 1, tint: "#4d3d36" }, { file: "Rock_3", h: 0.45, w: 2, pebble: 1, tint: "#5a463c" },
+              { file: "Grass_Short", h: 0.4, w: 2.5, meadow: 2, wide: 2, tint: "#6e5546" }, { file: "Plant_2", h: 0.6, w: 0.8, tint: "#7a4a33" }],
+      forest: { clusters: 28, lone: 60, w: { plains: 0.45, hills: 0.8, plateau: 0.55, mountain: 0.15, valley: 0 } },
+      boulders: { fields: 46, lone: 220, w: { plains: 0.6, hills: 1, plateau: 0.9, mountain: 1.3, valley: 0.3 } },
+      cover_w: { plains: 0.8, hills: 0.7, plateau: 0.55, mountain: 0.35, valley: 0.2 },
+      herd: { plains: 1, hills: 0.7 }
+    },
+    glacies: {
+      trees: [
+        { file: "PineTree_Snow_1", h: 11.2, w: 3, name: "Frostleaf Pine" },
+        { file: "PineTree_Snow_2", h: 12.5, w: 2, name: "Frostleaf Pine" },
+        { file: "PineTree_Snow_4", h: 10, w: 2, name: "Frostleaf Pine" },
+        { file: "BirchTree_Snow_2", h: 9, w: 0.6, wet: 2, name: "Rime Birch" },
+        { file: "CommonTree_Dead_Snow_3", h: 7, w: 0.5, high: 2, name: "Frozen Snag" }
+      ],
+      rocks: [{ file: "Rock_Snow_1" }, { file: "Rock_Snow_3" }, { file: "Rock_Snow_4" }, { file: "Rock_Snow_6" }], rockH: 3.8,
+      decor: [{ file: "Willow_Dead_Snow_3", h: 3.2, w: 3 }, { file: "TreeStump_Snow", h: 1.0, w: 1.5 }, { file: "Rock_Snow_7", h: 0.9, w: 2 }],
+      cover: [{ file: "Rock_Snow_2", h: 0.35, w: 2, pebble: 1 },
+              { file: "Grass_Short", h: 0.4, w: 3, meadow: 2, wide: 2, tint: "#8a9e8c" }],
+      forest: { clusters: 50, lone: 80, w: { plains: 0.35, hills: 1.1, plateau: 0.6, mountain: 0.55, valley: 0 } },
+      boulders: { fields: 34, lone: 170, w: { plains: 0.3, hills: 0.7, plateau: 0.8, mountain: 1.3, valley: 0.2 } },
+      cover_w: { plains: 0.45, hills: 0.6, plateau: 0.5, mountain: 0.25, valley: 0.15 },
+      herd: { plains: 1, hills: 0.6 }
+    }
+  };
+  const PROP_VIEW = { tree: 1150, rock: 950, decor: 420 };
+  const COVER_CELL = 12, COVER_R = 128, COVER_PER_CELL = 7, COVER_CAP = 1800;
+  const COL_CELL = 20;
+  let propModels = [], coverModels = [], propColliders = new Map(), propRef = { x: 1e9, z: 1e9 }, coverKey = "", coverHidden = false;
+  let regionTimer = 0, regionShown = "", regionPending = "", regionPendingN = 0;
+  const _pS = new BABYLON.Vector3(), _pP = new BABYLON.Vector3(), _pM = new BABYLON.Matrix(), _pQ = new BABYLON.Quaternion();
+
+  function groundQuat(n, strength, yaw, out) {
+    const up = BABYLON.Vector3.Up();
+    const nn = BABYLON.Vector3.Lerp(up, n, strength).normalize();
+    const yq = BABYLON.Quaternion.RotationAxis(up, yaw);
+    const axis = BABYLON.Vector3.Cross(up, nn), len = axis.length();
+    if (len < 1e-4) { out.copyFrom(yq); return out; }
+    BABYLON.Quaternion.RotationAxis(axis.scale(1 / len), Math.asin(Math.min(1, len))).multiplyToRef(yq, out);
+    return out;
+  }
+  function newPropModel(def, kind) {
+    return { def, kind, items: [], mats: null, buf: null, meshes: null, viewR: PROP_VIEW[kind] || 600, dirty: true };
+  }
+  function addPropItem(md, x, y, z, sx, sy, sz, q) {
+    md.items.push({ x, y, z, sx, sy, sz, q: q.clone(), hidden: false });
+    return md.items[md.items.length - 1];
+  }
+  function bakePropMatrices(md) {
+    md.mats = new Float32Array(Math.max(1, md.items.length) * 16);
+    md.buf = new Float32Array(md.mats.length);
+    md.items.forEach((it, i) => {
+      _pS.set(it.sx, it.sy, it.sz); _pP.set(it.x, it.y, it.z);
+      BABYLON.Matrix.ComposeToRef(_pS, it.q, _pP, _pM);
+      _pM.copyToArray(md.mats, i * 16);
+    });
+  }
+  // Turn a GLB into flat, normalised (1 m tall, base at y=0) meshes ready for thin instancing.
+  function buildPropMeshes(container, key, tint) {
+    const inst = container.instantiateModelsToScene(n => `prop-${key}-${n}`, false, { doNotInstantiate: true });
+    const holder = new BABYLON.TransformNode(`prop-holder-${key}`, scene);
+    inst.rootNodes.forEach(n => { n.parent = holder; });
+    holder.computeWorldMatrix(true);
+    const meshes = holder.getChildMeshes(false).filter(m => m.getTotalVertices && m.getTotalVertices() > 0);
+    let minY = Infinity, maxY = -Infinity;
+    meshes.forEach(m => {
+      m.computeWorldMatrix(true);
+      const bb = m.getBoundingInfo().boundingBox;
+      minY = Math.min(minY, bb.minimumWorld.y); maxY = Math.max(maxY, bb.maximumWorld.y);
+    });
+    const rawH = maxY - minY;
+    if (!(rawH > 1e-4)) { holder.dispose(); return null; }
+    const norm = BABYLON.Matrix.Translation(0, -minY, 0).multiply(BABYLON.Matrix.Scaling(1 / rawH, 1 / rawH, 1 / rawH));
+    const out = [];
+    meshes.forEach(m => {
+      const bake = m.getWorldMatrix().multiply(norm);
+      m.parent = null;
+      m.makeGeometryUnique();
+      m.bakeTransformIntoVertices(bake);
+      m.position.setAll(0); m.rotationQuaternion = null; m.rotation.setAll(0); m.scaling.setAll(1);
+      // Quaternius exports metallic 0.4; with no environment map that renders foliage near-black
+      if (m.material && m.material.metallic !== undefined) { m.material.metallic = 0; m.material.roughness = Math.max(m.material.roughness ?? 1, 0.88); }
+      if (tint && m.material) {
+        const c = BABYLON.Color3.FromHexString(tint), tm = m.material.clone(`${m.material.name}-${key}`);
+        if (tm.albedoColor) tm.albedoColor = c.toLinearSpace();
+        else if (tm.diffuseColor) tm.diffuseColor = c;
+        m.material = tm; planetOwnedMaterials.push(tm);
+      }
+      out.push(m);
+    });
+    holder.dispose();
+    return out;
+  }
+  function fallbackPropMeshes(kind, key) {
+    if (kind === "tree") {
+      const trunk = BABYLON.MeshBuilder.CreateCylinder(`fb-trunk-${key}`, { height: 0.32, diameterTop: 0.04, diameterBottom: 0.07, tessellation: 6 }, scene);
+      trunk.position.y = 0.16; trunk.material = materials.bark;
+      const crown = BABYLON.MeshBuilder.CreateCylinder(`fb-crown-${key}`, { height: 0.74, diameterTop: 0, diameterBottom: 0.42, tessellation: 7 }, scene);
+      crown.position.y = 0.63; crown.material = materials.plant;
+      trunk.bakeCurrentTransformIntoVertices(); crown.bakeCurrentTransformIntoVertices();
+      return [trunk, crown];
+    }
+    if (kind === "rock") {
+      const r = BABYLON.MeshBuilder.CreateIcoSphere(`fb-rock-${key}`, { radius: 0.62, subdivisions: 1 }, scene);
+      r.scaling.y = 0.8; r.position.y = 0.48; r.material = materials.ground2;
+      r.bakeCurrentTransformIntoVertices();
+      return [r];
+    }
+    return null; // decor / cover simply don't appear if their model can't load
+  }
+  function attachPropMeshes(md, meshes, cap) {
+    if (!meshes || !meshes.length) return;
+    if (!md.buf) md.buf = new Float32Array(cap * 16);
+    meshes.forEach(m => {
+      m.parent = worldRoot;
+      m.isPickable = false;
+      m.alwaysSelectAsActiveMesh = true; // culled by range on the CPU instead
+      m.doNotSyncBoundingInfo = true;
+      m.thinInstanceSetBuffer("matrix", md.buf, 16, false);
+      m.thinInstanceCount = 0;
+      m.setEnabled(false);
+      m.freezeWorldMatrix();
+    });
+    md.meshes = meshes; md.dirty = true;
+  }
+  function loadPropModel(md, token) {
+    const key = `${currentPlanet.id}-${md.kind}-${md.def.file}`;
+    const cap = md.kind === "cover" ? COVER_CAP : Math.max(1, md.items.length);
+    getContainer(NATURE_BASE + md.def.file + ".glb").then(c => {
+      if (token !== planetLoadToken) return;
+      attachPropMeshes(md, buildPropMeshes(c, key, md.def.tint), cap);
+    }).catch(err => {
+      if (token !== planetLoadToken) return;
+      console.warn(`Prop GLB unavailable: ${md.def.file}`, err);
+      attachPropMeshes(md, fallbackPropMeshes(md.kind, key), cap);
+    });
+  }
+  function refreshPropModel(md, rx, rz) {
+    md.dirty = false;
+    if (!md.meshes) return;
+    const R2 = md.viewR * md.viewR, src = md.mats, dst = md.buf;
+    let c = 0;
+    for (let i = 0; i < md.items.length; i++) {
+      const it = md.items[i];
+      if (it.hidden) continue;
+      const dx = it.x - rx, dz = it.z - rz;
+      if (dx * dx + dz * dz > R2) continue;
+      dst.set(src.subarray(i * 16, i * 16 + 16), c * 16); c++;
+    }
+    setPropCount(md, c);
+  }
+  function setPropCount(md, c) {
+    md.meshes.forEach(m => {
+      if (c === 0) { m.setEnabled(false); return; } // 0 thin instances would draw the bare mesh once
+      m.thinInstanceCount = c; m.thinInstanceBufferUpdated("matrix"); m.setEnabled(true);
+    });
+  }
+  function addCollider(x, z, r, top) {
+    const key = Math.floor(x / COL_CELL) * 4096 + Math.floor(z / COL_CELL);
+    const c = { x, z, r, top, dead: false };
+    if (!propColliders.has(key)) propColliders.set(key, []);
+    propColliders.get(key).push(c);
+    return c;
+  }
+  // Keeps a body of radius r out of tree trunks and boulders (slides along them).
+  function pushOutOfProps(pos, r) {
+    const cx = Math.floor(pos.x / COL_CELL), cz = Math.floor(pos.z / COL_CELL);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const list = propColliders.get((cx + i) * 4096 + cz + j);
+      if (!list) continue;
+      for (const c of list) {
+        if (c.dead || pos.y > c.top) continue;
+        const dx = pos.x - c.x, dz = pos.z - c.z, d2 = dx * dx + dz * dz, rr = r + c.r;
+        if (d2 >= rr * rr) continue;
+        const d = Math.sqrt(d2) || 1e-4;
+        pos.x = c.x + dx / d * rr; pos.z = c.z + dz / d * rr;
+      }
+    }
+  }
+  function pickWeighted(list, wf) {
+    let tot = 0;
+    for (const e of list) tot += Math.max(0, wf(e));
+    let r = rand() * tot;
+    for (const e of list) { r -= Math.max(0, wf(e)); if (r <= 0) return e; }
+    return list[0];
+  }
+  function regionScore(table, w) {
+    let s = 0;
+    for (const k of REGION_KEYS) s += (table[k] || 0) * w[k];
+    return s;
+  }
+
+  function buildSurfaceProps(token) {
+    const p = currentPlanet, set = PROP_SETS[p.id], basin = p.basin ? (p.basinLevel ?? -10) : -1e9;
+    propModels = []; coverModels = []; propColliders = new Map(); propRef = { x: 1e9, z: 1e9 }; coverKey = ""; coverHidden = false;
+    regionShown = ""; regionPending = ""; regionPendingN = 0; regionTimer = 0;
+    const occ = new Map(), OCC = 6;
+    const free = (x, z, r) => {
+      const cx = Math.floor(x / OCC), cz = Math.floor(z / OCC), span = Math.ceil((r + 6) / OCC);
+      for (let i = -span; i <= span; i++) for (let j = -span; j <= span; j++) {
+        const l = occ.get((cx + i) * 4096 + cz + j); if (!l) continue;
+        for (const o of l) { const dx = o.x - x, dz = o.z - z, rr = o.r + r; if (dx * dx + dz * dz < rr * rr) return false; }
+      }
+      return true;
+    };
+    const claim = (x, z, r) => { const k = Math.floor(x / OCC) * 4096 + Math.floor(z / OCC); if (!occ.has(k)) occ.set(k, []); occ.get(k).push({ x, z, r }); };
+    const site = (x, z, maxSlope) => {
+      if (Math.abs(x) > MAP_HALF - 130 || Math.abs(z) > MAP_HALF - 130) return null;
+      if (Math.hypot(x, z) < 9 || Math.hypot(x - 13, z + 12) < 12) return null; // spawn + parked ship
+      const h = heightAt(x, z);
+      if (h < basin + 0.8) return null;
+      const n = terrainNormalAt(x, z);
+      if (1 - n.y > maxSlope) return null;
+      return { h, n, w: regionWeights(p, x, z, {}) };
+    };
+    const treeMd = set.trees.map(d => newPropModel(d, "tree"));
+    const rockMd = set.rocks.map(d => newPropModel(d, "rock"));
+    const decorMd = set.decor.map(d => newPropModel(d, "decor"));
+    coverModels = set.cover.map(d => newPropModel(d, "cover"));
+    const speciesW = (d, w, h) => d.w + (d.wet || 0) * w.valley + (d.high || 0) * (w.mountain + Math.max(0, h - 35) / 40);
+
+    const plantTree = (x, z, sizeMul, forceIdx) => {
+      const s = site(x, z, 0.2); if (!s) return false;
+      const i = forceIdx ?? set.trees.indexOf(pickWeighted(set.trees, d => speciesW(d, s.w, s.h)));
+      const d = set.trees[i], H = d.h * sizeMul;
+      if (!free(x, z, 1.6 + H * 0.12)) return false;
+      claim(x, z, 1.6 + H * 0.12);
+      groundQuat(s.n, 0.1, rand() * Math.PI * 2, _pQ);
+      const it = addPropItem(treeMd[i], x, footprintMin(x, z, 0.9) - 0.35, z, H, H, H, _pQ);
+      it.col = addCollider(x, z, 0.28 + H * 0.025, footprintMin(x, z, 0.9) + H * 0.6);
+      const node = new BABYLON.TransformNode("biome-flora", scene);
+      node.parent = worldRoot; node.position.set(x, s.h, z); node.freezeWorldMatrix();
+      node.metadata = { kind: "flora", name: d.name, scanned: false, harvestable: true };
+      const md = treeMd[i];
+      node.onDisposeObservable.add(() => { it.hidden = true; it.col.dead = true; md.dirty = true; });
+      flora.push(node);
+      return true;
+    };
+    const placeRock = (x, z, sizeMul) => {
+      const s = site(x, z, 0.6); if (!s) return false;
+      const H = set.rockH * sizeMul, r = H * 0.55;
+      if (!free(x, z, r * 0.8)) return false;
+      claim(x, z, r * 0.8);
+      const i = Math.floor(rand() * rockMd.length);
+      groundQuat(s.n, 0.85, rand() * Math.PI * 2, _pQ);
+      const sx = H * (0.85 + rand() * 0.45), sz = H * (0.85 + rand() * 0.45);
+      const y = footprintMin(x, z, r * 0.8) - 0.15 * H;
+      addPropItem(rockMd[i], x, y, z, sx, H, sz, _pQ);
+      if (H > 1.1) addCollider(x, z, Math.max(sx, sz) * 0.42, y + H * 0.92);
+      return true;
+    };
+    const placeDecor = (x, z) => {
+      const s = site(x, z, 0.3); if (!s) return false;
+      const d = pickWeighted(set.decor, e => e.w), md = decorMd[set.decor.indexOf(d)];
+      const H = d.h * (0.75 + rand() * 0.6);
+      if (!free(x, z, 0.6)) return false;
+      claim(x, z, 0.6);
+      groundQuat(s.n, 0.7, rand() * Math.PI * 2, _pQ);
+      addPropItem(md, x, heightAt(x, z) - 0.06, z, H, H, H, _pQ);
+      return true;
+    };
+    // Rejection-sample a cluster centre whose region suits the cluster type
+    const pickCentre = (table, maxSlope, minD = 60) => {
+      for (let t = 0; t < 80; t++) {
+        const x = (rand() - 0.5) * (WORLD_SIZE - 300), z = (rand() - 0.5) * (WORLD_SIZE - 300);
+        if (Math.hypot(x, z) < minD) continue;
+        const s = site(x, z, maxSlope); if (!s) continue;
+        if (rand() < regionScore(table, s.w) / 1.3) return { x, z, s };
+      }
+      return null;
+    };
+
+    // Landing-zone grove (keeps the early "harvest flora" objective close by)
+    for (let k = 0, placed = 0; k < 40 && placed < 7; k++) {
+      const a = 2.2 + (rand() - 0.5) * 1.1, r = 22 + rand() * 26;
+      if (plantTree(Math.cos(a) * r, Math.sin(a) * r, 0.75 + rand() * 0.4, 0)) placed++;
+    }
+    for (let k = 0; k < 6; k++) { const a = 2.2 + (rand() - 0.5) * 1.4, r = 18 + rand() * 34; placeDecor(Math.cos(a) * r, Math.sin(a) * r); }
+    for (let k = 0; k < 3; k++) { const a = -0.6 + (rand() - 0.5) * 1.2, r = 30 + rand() * 20; placeRock(Math.cos(a) * r, Math.sin(a) * r, 0.5 + rand() * 0.5); }
+
+    // Forests: dense cores, ragged edges, one dominant species, undergrowth and deadfall
+    const forests = [];
+    for (let f = 0; f < set.forest.clusters; f++) {
+      const c = pickCentre(set.forest.w, 0.2); if (!c) continue;
+      const R = 35 + rand() * 95, n = Math.round(R * (0.22 + rand() * 0.16));
+      const dom = set.trees.indexOf(pickWeighted(set.trees, d => speciesW(d, c.s.w, c.s.h)));
+      forests.push({ x: c.x, z: c.z, R });
+      for (let k = 0, tries = 0; k < n && tries < n * 4; tries++) {
+        const a = rand() * Math.PI * 2, r = R * Math.pow(rand(), 0.75);
+        const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+        const core = 1 - r / R;
+        if (plantTree(x, z, 0.75 + rand() * 0.35 + core * 0.3, rand() < 0.78 ? dom : undefined)) k++;
+      }
+      for (let k = 0, m = Math.round(n * 0.4); k < m; k++) {
+        const a = rand() * Math.PI * 2, r = R * (0.3 + rand() * 0.85);
+        placeDecor(c.x + Math.cos(a) * r, c.z + Math.sin(a) * r);
+      }
+    }
+    for (let k = 0; k < set.forest.lone; k++) {
+      const c = pickCentre(set.forest.w, 0.2, 40);
+      if (c) plantTree(c.x, c.z, 0.8 + rand() * 0.5);
+    }
+
+    // Boulder fields: a few giants among many smaller stones; extra scree under cliffs
+    const fields = [];
+    for (let f = 0; f < set.boulders.fields; f++) {
+      const c = pickCentre(set.boulders.w, 0.6); if (!c) continue;
+      const R = 18 + rand() * 46, n = 8 + Math.floor(rand() * 16);
+      fields.push({ x: c.x, z: c.z, R });
+      for (let k = 0, tries = 0; k < n && tries < n * 4; tries++) {
+        const a = rand() * Math.PI * 2, r = R * Math.sqrt(rand());
+        if (placeRock(c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, 0.3 + Math.pow(rand(), 3) * 2.6)) k++;
+      }
+    }
+    for (let k = 0; k < set.boulders.lone; k++) {
+      const c = pickCentre(set.boulders.w, 0.6, 30);
+      if (c) placeRock(c.x, c.z, 0.45 + rand() * 1.3);
+    }
+
+    // Minerals: veins next to boulder fields and on mountain flanks, the rest scattered
+    let crystals = 0;
+    const tryCrystal = (x, z) => {
+      if (Math.abs(x) > MAP_HALF - 140 || Math.abs(z) > MAP_HALF - 140) return false;
+      if (heightAt(x, z) < basin + 0.6 || !free(x, z, 0.9)) return false;
+      claim(x, z, 0.9); createCrystal(x, z); crystals++; return true;
+    };
+    for (let i = 0; i < 4; i++) { const a = rand() * Math.PI * 2, r = 12 + rand() * 26; tryCrystal(Math.cos(a) * r, Math.sin(a) * r); }
+    fields.slice(0, 26).forEach(fd => {
+      const a0 = rand() * Math.PI * 2, n = 2 + Math.floor(rand() * 3);
+      for (let k = 0; k < n; k++) {
+        const a = a0 + (rand() - 0.5) * 0.6, r = fd.R * (0.5 + rand() * 0.7);
+        tryCrystal(fd.x + Math.cos(a) * r, fd.z + Math.sin(a) * r);
+      }
+    });
+    for (let t = 0; crystals < 120 && t < 600; t++) {
+      const a = rand() * Math.PI * 2, r = 12 + Math.sqrt(rand()) * (MAP_HALF - 160);
+      tryCrystal(Math.cos(a) * r, Math.sin(a) * r);
+    }
+
+    // Grazers move in small herds on open ground
+    for (let t = 0, herds = 0, made = 0; t < 60 && herds < 9 && made < 36; t++) {
+      const c = pickCentre(set.herd, 0.3, 60); if (!c || Math.hypot(c.x, c.z) > 1700) continue;
+      herds++;
+      const n = 3 + Math.floor(rand() * 4);
+      for (let k = 0; k < n && made < 36; k++) {
+        const a = rand() * Math.PI * 2, r = 4 + rand() * 18;
+        const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+        if (heightAt(x, z) < basin + 0.6) continue;
+        createCreature(x, z); made++;
+      }
+    }
+
+    propModels = [...treeMd, ...rockMd, ...decorMd].filter(md => md.items.length);
+    propModels.forEach(md => { bakePropMatrices(md); loadPropModel(md, token); });
+    coverModels.forEach(md => loadPropModel(md, token));
+  }
+
+  // Grass, flowers and pebbles: deterministic per 12 m cell, only around the viewer.
+  function rebuildCover(rx, rz) {
+    const p = currentPlanet, set = PROP_SETS[p.id], basin = p.basin ? (p.basinLevel ?? -10) : -1e9;
+    const counts = coverModels.map(() => 0), w = {};
+    const c0x = Math.floor(rx / COVER_CELL), c0z = Math.floor(rz / COVER_CELL), span = Math.ceil(COVER_R / COVER_CELL);
+    for (let i = -span; i <= span; i++) for (let j = -span; j <= span; j++) {
+      const cx = c0x + i, cz = c0z + j, wx = cx * COVER_CELL, wz = cz * COVER_CELL;
+      const ddx = wx + COVER_CELL / 2 - rx, ddz = wz + COVER_CELL / 2 - rz;
+      if (ddx * ddx + ddz * ddz > COVER_R * COVER_R) continue;
+      const rng = seeded((hash2(cx, cz, p.seed + 909) * 4294967296) >>> 0);
+      regionWeights(p, wx, wz, w);
+      const patch = sstep(0.32, 0.68, fbm(wx / 70, wz / 70, p.seed + 808, 2));
+      const dens = regionScore(set.cover_w, w) * (0.3 + 0.7 * patch);
+      const n = Math.floor(dens * COVER_PER_CELL + rng());
+      for (let k = 0; k < n; k++) {
+        const x = wx + rng() * COVER_CELL, z = wz + rng() * COVER_CELL;
+        const r1 = rng(), r2 = rng(), r3 = rng(), r4 = rng();
+        if (Math.hypot(x - 13, z + 12) < 7) continue; // keep the ship pad clear
+        const h = heightAt(x, z);
+        if (h < basin + 0.3) continue;
+        const nrm = terrainNormalAt(x, z), steep = 1 - nrm.y;
+        let tot = 0;
+        const wts = set.cover.map(d => {
+          let v = d.w * (1 + (d.meadow || 0) * (w.plains + patch) * 0.5);
+          if (steep > 0.3 && !d.pebble) v = 0;
+          tot += v; return v;
+        });
+        if (tot <= 0) continue;
+        let pick = r1 * tot, mi = 0;
+        for (; mi < wts.length - 1; mi++) { pick -= wts[mi]; if (pick <= 0) break; }
+        const md = coverModels[mi];
+        if (!md.buf || counts[mi] >= COVER_CAP) continue;
+        const H = set.cover[mi].h * (0.65 + r2 * 0.7);
+        groundQuat(nrm, 0.6, r3 * Math.PI * 2, _pQ);
+        const wd = H * (set.cover[mi].wide || 1) * (0.85 + r4 * 0.3);
+        _pS.set(wd, H, wd); _pP.set(x, h - 0.04, z);
+        BABYLON.Matrix.ComposeToRef(_pS, _pQ, _pP, _pM);
+        _pM.copyToArray(md.buf, counts[mi] * 16);
+        counts[mi]++;
+      }
+    }
+    coverModels.forEach((md, i) => { if (md.meshes) setPropCount(md, counts[i]); });
+  }
+  function hideCover() { coverModels.forEach(md => { if (md.meshes) setPropCount(md, 0); }); }
+
+  function updateSurfaceProps(dt) {
+    if (!propModels.length && !coverModels.length) return;
+    const ref = state.flying && shipRoot ? shipRoot.position : playerRoot.position;
+    const moved = Math.hypot(ref.x - propRef.x, ref.z - propRef.z) > 45;
+    if (moved) { propRef.x = ref.x; propRef.z = ref.z; }
+    for (const md of propModels) if (md.meshes && (moved || md.dirty)) refreshPropModel(md, propRef.x, propRef.z);
+    // Ground cover only matters near the ground
+    const alt = ref.y - heightAt(ref.x, ref.z);
+    if (state.flying && alt > 70) { if (!coverHidden) { hideCover(); coverHidden = true; coverKey = ""; } }
+    else {
+      const loaded = coverModels.filter(md => md.meshes).length;
+      const key = `${Math.floor(ref.x / COVER_CELL)},${Math.floor(ref.z / COVER_CELL)},${loaded}`;
+      if (key !== coverKey) { coverKey = key; coverHidden = false; rebuildCover(ref.x, ref.z); }
+    }
+    // Region readout (+ a quiet toast when you walk into a new one)
+    regionTimer -= dt;
+    if (regionTimer <= 0) {
+      regionTimer = 0.5;
+      const name = regionName(currentPlanet, ref.x, ref.z);
+      if (name === regionPending) regionPendingN++; else { regionPending = name; regionPendingN = 1; }
+      if (regionPendingN >= 2 && name !== regionShown) {
+        const first = !regionShown;
+        regionShown = name;
+        if ($("regionName")) $("regionName").textContent = name;
+        if (!first && !state.dead && !state.flying) toast(`ENTERING — ${name}`);
+      }
+    }
+  }
 
   const state = {
     health: 100, oxygen: 100, thermal: 100, ferrite: 0, carbon: 0,
@@ -151,7 +714,8 @@
     yaw: Math.PI, pitch: 0.16, radius: 8.5,
     shipYawOffset: 0, shipPitch: 0.16, shipRadius: 15.5,
     fpMode: false,
-    dragging: false, lastX: 0, lastY: 0
+    dragging: false, lastX: 0, lastY: 0,
+    lastLook: -99, effRadius: null // time of the last mouse-look input · camera distance after aim zoom
   };
   const shipPhys = {
     vel: new BABYLON.Vector3(0, 0, 0),
@@ -162,7 +726,10 @@
     gearDeploy: 1.0, gearCompression: 0,
     autoLanding: false, touchdownTimer: -1,
     pulseTarget: null, // { sp, eta } when cruising to a distant planet star!
-    shields: 100
+    shields: 100,
+    // twin plasma cannons (see SHIP_GUNS)
+    heat: 0, overheated: false, coolT: 0, barrel: 0, flashT: 0, gunKick: 0,
+    lock: null, lockT: 0, lead: null, assist: false, aimPoint: null, gimbaled: false
   };
   const SHIP_CAM_NAMES = ["CHASE", "COCKPIT", "NOSE", "WIDE"];
   const plasmaBolts = [];
@@ -222,19 +789,20 @@
       const fwd=new BABYLON.Vector3(Math.sin(shipYaw)*Math.cos(shipPitch),-Math.sin(shipPitch),Math.cos(shipYaw)*Math.cos(shipPitch));
       const speedRatio=Math.min(1,shipPhys.vel.length()/(state.flightMaxSpeed*1.65*60));
       targetFov=shipPhys.pulseTarget?1.12:shipPhys.boosting?1.04:0.8+speedRatio*0.14;
+      const looking=time-camState.lastLook<0.8; // free-look while the mouse is moving, then ease back to the nose
+      if(!looking){
+        camState.shipYawOffset=BABYLON.Scalar.Lerp(camState.shipYawOffset,0,Math.min(1,dt*4.5));
+        if(shipPhys.camMode===1||shipPhys.camMode===2)camState.shipPitch=BABYLON.Scalar.Lerp(camState.shipPitch,0.16,Math.min(1,dt*4.5));
+      }
       if(shipPhys.camMode===1||shipPhys.camMode===2){
         // First-person Cockpit (with interior overlay) or unobstructed Nose view
-        const lookYaw=shipYaw+(camState.dragging?camState.shipYawOffset*0.6:0);
-        const lookPitch=shipPitch+(camState.dragging?(camState.shipPitch-0.16)*0.5:0);
+        const lookYaw=shipYaw+camState.shipYawOffset*0.6;
+        const lookPitch=shipPitch+(camState.shipPitch-0.16)*0.5;
         const lookFwd=new BABYLON.Vector3(Math.sin(lookYaw)*Math.cos(lookPitch),-Math.sin(lookPitch),Math.cos(lookYaw)*Math.cos(lookPitch));
-        camPos=shipRoot.position.add(fwd.scale(3.8));
-        camPos.y+=1.55;
+        camPos=BABYLON.Vector3.TransformCoordinates(new BABYLON.Vector3(0,1.55,3.8),shipRoot.computeWorldMatrix(true)); // pilot seat, in the ship's frame
         target=camPos.add(lookFwd.scale(48));
         targetFov=shipPhys.pulseTarget?1.16:shipPhys.boosting?1.08:shipPhys.camMode===1?0.96:0.86;
       }else{
-        if(!camState.dragging){
-          camState.shipYawOffset=BABYLON.Scalar.Lerp(camState.shipYawOffset,0,Math.min(1,dt*4.5));
-        }
         const yaw=shipYaw+camState.shipYawOffset;
         const pitch=shipPhys.camMode===3?Math.max(0.24,camState.shipPitch):camState.shipPitch;
         const r=shipPhys.camMode===3?25:camState.shipRadius;
@@ -247,24 +815,31 @@
           shipRoot.position.z-Math.cos(yaw)*hDist
         );
       }
-    }else if(camState.fpMode){
+    }else if(camState.fpMode||weaponState.scoped){
+      const scoped=weaponState.scoped,aim=curWeapon().aim;
       const yaw=camState.yaw;
       const lookPitch=clamp(-camState.pitch+weaponState.recoil,-1.05,1.05);
       const fwd=new BABYLON.Vector3(Math.sin(yaw)*Math.cos(lookPitch),Math.sin(lookPitch),Math.cos(yaw)*Math.cos(lookPitch));
       const moving=keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD||keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight;
       if(moving&&playerPhys.grounded)fpSway.bobT+=dt*(playerPhys.sprinting?12:8.2);
-      const bobY=moving&&playerPhys.grounded?Math.sin(fpSway.bobT*2)*(playerPhys.sprinting?0.055:0.032):Math.sin(time*1.8)*0.008;
+      const bobK=scoped?0.15:1-weaponState.aimT*0.6; // steadier view while aiming, almost still in the scope
+      const bobY=(moving&&playerPhys.grounded?Math.sin(fpSway.bobT*2)*(playerPhys.sprinting?0.055:0.032):Math.sin(time*1.8)*0.008)*bobK;
       camPos=new BABYLON.Vector3(playerRoot.position.x,playerRoot.position.y+1.65+bobY,playerRoot.position.z);
       target=camPos.add(fwd.scale(24));
       playerRoot.rotation.y=yaw;
-      targetFov=playerPhys.sprinting&&moving?1.04:0.96;
+      const hipFov=playerPhys.sprinting&&moving?1.04:HIP_FOV_FP;
+      targetFov=scoped?scopeFov():BABYLON.Scalar.Lerp(hipFov,(aim?.fov??0.8)*1.15,weaponState.aimT);
     }else{
       const yaw=camState.yaw;
       const pitch=Math.max(-0.7,camState.pitch-weaponState.recoil); // recoil kicks the view up
-      const r=camState.radius;
+      // Aiming pulls the camera in over the right shoulder and narrows the view
+      const aimT=weaponState.aimT,aim=curWeapon().aim;
+      const r=BABYLON.Scalar.Lerp(camState.radius,Math.min(camState.radius,AIM_RADIUS),aimT);
+      camState.effRadius=r;
       const hDist=Math.cos(pitch)*r;
       // Over-the-shoulder framing: the crosshair sits beside the explorer, not on their back
-      const shoulder=0.85;
+      const shoulder=0.85+0.2*aimT;
+      targetFov=BABYLON.Scalar.Lerp(HIP_FOV_TP,aim?.fov??HIP_FOV_TP,aimT);
       target=new BABYLON.Vector3(
         playerRoot.position.x+Math.cos(yaw)*shoulder,
         playerRoot.position.y+1.8,
@@ -283,9 +858,11 @@
     }
     camera.position.copyFrom(camPos);
     camera.setTarget(target);
+    // From inside the ship the view banks with it (setTarget always levels the roll)
+    if(state.flying&&shipRoot&&(shipPhys.camMode===1||shipPhys.camMode===2))camera.rotation.z=shipRoot.rotation.z;
     aimOrigin.copyFrom(camPos);
     target.subtractToRef(camPos,aimDir);aimDir.normalize();
-    camera.fov=BABYLON.Scalar.Lerp(camera.fov,targetFov,dt>0?Math.min(1,dt*6):1);
+    camera.fov=BABYLON.Scalar.Lerp(camera.fov,targetFov,dt>0?Math.min(1,dt*(weaponState.aimT>0?14:6)):1);
     updateFPWeaponView(dt);
   }
   function setPlayerBodyVisible(vis){
@@ -297,7 +874,7 @@
   function toggleFirstPerson(){
     if(state.flying)return;
     camState.fpMode=!camState.fpMode;
-    setPlayerBodyVisible(!camState.fpMode);
+    setPlayerBodyVisible(!camState.fpMode&&!weaponState.scoped);
     if(fpWeaponRig)fpWeaponRig.setEnabled(camState.fpMode&&!state.dead);
     if(camState.fpMode){
       camState.pitch=clamp(camState.pitch,-0.9,0.9);
@@ -309,7 +886,7 @@
   }
   function updateFPWeaponView(dt){
     if(!fpWeaponRig)return;
-    const active=camState.fpMode&&!state.flying&&!state.dead;
+    const active=camState.fpMode&&!state.flying&&!state.dead&&!weaponState.scoped;
     fpWeaponRig.setEnabled(active);
     if(!active)return;
     const w=WEAPONS[weaponState.index], g=weaponState.guns[weaponState.index];
@@ -323,32 +900,79 @@
     fpSway.y=BABYLON.Scalar.Lerp(fpSway.y,0,Math.min(1,dt*10));
     fpSway.kick*=Math.exp(-12*Math.max(dt,0.016));
     const reloadT=weaponState.reloading>0?Math.sin(Math.min(1,weaponState.reloading/w.reload)*Math.PI):0;
-    g.fpRoot.position.set(o.x+bx+fpSway.x,o.y-by+fpSway.y-reloadT*0.18,o.z-fpSway.kick*0.10);
-    g.fpRoot.rotation.set(o.rx-fpSway.kick*0.16-reloadT*0.65,o.ry+fpSway.x*0.9,o.rz+reloadT*0.22);
+    const a=weaponState.aimT,L=BABYLON.Scalar.Lerp;
+    const ox=L(o.x,ADS_OFFSET.x,a),oy=L(o.y,ADS_OFFSET.y,a),oz=L(o.z,ADS_OFFSET.z,a);
+    g.fpRoot.position.set(ox+bx*(1-a*0.7)+fpSway.x,oy-by*(1-a*0.7)+fpSway.y-reloadT*0.18,oz-fpSway.kick*(0.10-a*0.05));
+    g.fpRoot.rotation.set(o.rx-fpSway.kick*(0.16-a*0.08)-reloadT*0.65,L(o.ry,0,a)+fpSway.x*0.9,o.rz+reloadT*0.22);
   }
+  /* ---------- mouse look (pointer lock) ----------
+     Click the game once to capture the mouse; from then on plain mouse movement looks around.
+     Esc releases the mouse and pauses. If the browser refuses pointer lock, click-and-drag still works. */
+  const pointerLocked=()=>document.pointerLockElement===canvas;
+  const panelOpen=()=>!$("panelWrap").classList.contains("hidden");
+  let lastUnlockAt=-1e9,lockFailed=!canvas.requestPointerLock; // lockFailed: browser refused → clicks act directly
+  function lockPointer(){
+    if(pointerLocked()||!canvas.requestPointerLock)return;
+    try{const p=canvas.requestPointerLock();if(p&&p.catch)p.catch(()=>{});}catch(err){}
+  }
+  function unlockPointer(){if(pointerLocked()&&document.exitPointerLock)document.exitPointerLock();}
+  document.addEventListener("pointerlockchange",()=>{
+    const locked=pointerLocked();
+    if(locked)lockFailed=false;
+    $("game-shell").classList.toggle("mouse-free",!locked);
+    camState.dragging=false;
+    if(!locked){
+      lastUnlockAt=performance.now();
+      weaponState.mouseTrigger=false;weaponState.aimHeld=false;
+      // Esc while playing: the browser consumes it to release the mouse, so treat that as "pause"
+      if(!state.paused&&!panelOpen())togglePause();
+    }
+  });
+  document.addEventListener("pointerlockerror",()=>{lockFailed=true;});
   canvas.addEventListener("pointerdown",e=>{
-    if(state.paused||e.button!==0)return;
-    camState.dragging=true;camState.lastX=e.clientX;camState.lastY=e.clientY;
+    if(state.paused)return;
+    if(!pointerLocked()&&lockFailed){ // fallback: drag to look, clicks still fire/aim; keep retrying the capture
+      if(e.button===0){camState.dragging=true;camState.lastX=e.clientX;camState.lastY=e.clientY;}
+      if(!panelOpen())lockPointer();
+    }
+    if(!pointerLocked()&&!lockFailed){
+      // First click only captures the mouse (it never fires); left-drag is the fallback look
+      if(e.button===0){camState.dragging=true;camState.lastX=e.clientX;camState.lastY=e.clientY;}
+      if(!panelOpen())lockPointer();
+      return;
+    }
+    if(e.button===0)weaponState.mouseTrigger=true;   // LMB: fire (on foot) / plasma cannons (ship)
+    if(e.button===2)weaponState.aimHeld=true;        // RMB: aim down sights / scope
   });
   window.addEventListener("pointermove",e=>{
-    if(!camState.dragging||state.paused)return;
-    const dx=Math.max(-60,Math.min(60,e.clientX-camState.lastX));
-    const dy=Math.max(-60,Math.min(60,e.clientY-camState.lastY));
-    camState.lastX=e.clientX;camState.lastY=e.clientY;
+    if(state.paused)return;
+    let dx,dy;
+    if(pointerLocked()){dx=e.movementX||0;dy=e.movementY||0;}
+    else if(camState.dragging){dx=e.clientX-camState.lastX;dy=e.clientY-camState.lastY;camState.lastX=e.clientX;camState.lastY=e.clientY;}
+    else return;
+    dx=clamp(dx,-60,60);dy=clamp(dy,-60,60);
+    if(dx===0&&dy===0)return;
+    camState.lastLook=time;
+    const sens=MOUSE_SENSITIVITY*lookSensitivity();
     if(state.flying){
-      camState.shipYawOffset+=dx*MOUSE_SENSITIVITY;
-      camState.shipPitch=Math.max(-0.42,Math.min(0.85,camState.shipPitch+dy*MOUSE_SENSITIVITY));
+      camState.shipYawOffset+=dx*sens;
+      camState.shipPitch=Math.max(-0.42,Math.min(0.85,camState.shipPitch+dy*sens));
     }else{
-      camState.yaw+=dx*MOUSE_SENSITIVITY;
-      camState.pitch=Math.max(camState.fpMode?-0.9:-0.48,Math.min(camState.fpMode?0.9:1.05,camState.pitch+dy*MOUSE_SENSITIVITY));
+      camState.yaw+=dx*sens;
+      const fpLike=camState.fpMode||weaponState.scoped;
+      camState.pitch=Math.max(fpLike?-0.9:-0.48,Math.min(fpLike?0.9:1.05,camState.pitch+dy*sens));
       if(camState.fpMode){fpSway.x=clamp(fpSway.x-dx*0.001,-0.045,0.045);fpSway.y=clamp(fpSway.y+dy*0.0008,-0.035,0.035);}
     }
   });
-  window.addEventListener("pointerup",()=>{camState.dragging=false;});
-  window.addEventListener("pointercancel",()=>{camState.dragging=false;});
+  window.addEventListener("pointerup",e=>{
+    if(e.button===0){camState.dragging=false;weaponState.mouseTrigger=false;}
+    if(e.button===2)weaponState.aimHeld=false;
+  });
+  window.addEventListener("pointercancel",()=>{camState.dragging=false;weaponState.mouseTrigger=false;weaponState.aimHeld=false;});
   canvas.addEventListener("wheel",e=>{
     if(state.paused)return;
     e.preventDefault();
+    if(weaponState.scoped){cycleScopeZoom(e.deltaY<0?1:-1);return;} // wheel up = more zoom
     const delta=Math.sign(e.deltaY)*0.8;
     if(state.flying){
       camState.shipRadius=Math.max(10,Math.min(28,camState.shipRadius+delta));
@@ -751,10 +1375,11 @@
     // Bake height & slope vertex colors so valleys, cliffs, peaks and shorelines blend seamlessly in 1 draw call
     const p=currentPlanet, mix=(a,b,t)=>a+(b-a)*t;
     const palette=p.id==="lysara"
-      ? {low:[0.30,0.44,0.34], mid:[0.44,0.62,0.42], alt:[0.62,0.67,0.43], cliff:[0.48,0.47,0.40], peak:[0.58,0.63,0.60]}
+      ? {low:[0.30,0.44,0.34], mid:[0.44,0.62,0.42], alt:[0.62,0.67,0.43], cliff:[0.48,0.47,0.40], peak:[0.58,0.63,0.60], plain:[0.47,0.66,0.40], plat:[0.56,0.60,0.42]}
       : p.id==="ignis"
-      ? {low:[0.28,0.16,0.12], mid:[0.34,0.22,0.17], alt:[0.48,0.29,0.21], cliff:[0.22,0.16,0.15], peak:[0.54,0.38,0.30]}
-      : {low:[0.56,0.72,0.84], mid:[0.74,0.84,0.92], alt:[0.64,0.76,0.88], cliff:[0.42,0.55,0.69], peak:[0.90,0.95,0.99]};
+      ? {low:[0.28,0.16,0.12], mid:[0.34,0.22,0.17], alt:[0.48,0.29,0.21], cliff:[0.22,0.16,0.15], peak:[0.54,0.38,0.30], plain:[0.42,0.34,0.29], plat:[0.27,0.18,0.15]}
+      : {low:[0.56,0.72,0.84], mid:[0.74,0.84,0.92], alt:[0.64,0.76,0.88], cliff:[0.42,0.55,0.69], peak:[0.90,0.95,0.99], plain:[0.86,0.91,0.96], plat:[0.66,0.80,0.92]};
+    const rw={};
     for(let i=0;i<(n+1)*(n+1);i++){
       const x=positions[i*3], h=positions[i*3+1], z=positions[i*3+2];
       const ny=Math.abs(normals[i*3+1]);
@@ -763,9 +1388,12 @@
       let r=mix(palette.mid[0],palette.alt[0],macro);
       let g=mix(palette.mid[1],palette.alt[1],macro);
       let b=mix(palette.mid[2],palette.alt[2],macro);
-      const lowT=clamp((0-h)/16,0,1);
+      regionWeights(p,x,z,rw);
+      r=mix(r,palette.plain[0],rw.plains*0.55);g=mix(g,palette.plain[1],rw.plains*0.55);b=mix(b,palette.plain[2],rw.plains*0.55);
+      r=mix(r,palette.plat[0],rw.plateau*0.6);g=mix(g,palette.plat[1],rw.plateau*0.6);b=mix(b,palette.plat[2],rw.plateau*0.6);
+      const lowT=clamp(Math.max((0-h)/16,rw.valley*0.6),0,1);
       r=mix(r,palette.low[0],lowT*0.72);g=mix(g,palette.low[1],lowT*0.72);b=mix(b,palette.low[2],lowT*0.72);
-      const peakT=clamp((h-20)/30,0,1);
+      const peakT=clamp((h-38)/40,0,1);
       r=mix(r,palette.peak[0],peakT*0.75);g=mix(g,palette.peak[1],peakT*0.75);b=mix(b,palette.peak[2],peakT*0.75);
       const cliffT=clamp((slope-0.18)/0.5,0,1);
       r=mix(r,palette.cliff[0],cliffT*0.88);g=mix(g,palette.cliff[1],cliffT*0.88);b=mix(b,palette.cliff[2],cliffT*0.88);
@@ -816,22 +1444,6 @@
       ice.freezeWorldMatrix();
     }
 
-    // Scattered rock placements across the giant planet (swapped for real Quaternius GLB rocks)
-    const rockSpots=[];
-    for(let i=0;i<200;i++){
-      const x=(rand()-.5)*(WORLD_SIZE-240),z=(rand()-.5)*(WORLD_SIZE-240);
-      if(Math.hypot(x,z)<16)continue;
-      const scale=0.8+rand()*1.4, rad=1.4+rand()*2.6;
-      const root=new BABYLON.TransformNode("rock-spot",scene);
-      root.parent=worldRoot;
-      // Seat on the lowest point of the footprint and tilt with the slope, then bed it in slightly
-      root.position.set(x,footprintMin(x,z,rad*0.8)-0.12*currentPlanet.rockHeight*scale,z);
-      alignToGround(root,x,z,0.85,rand()*Math.PI*2);
-      const fb=BABYLON.MeshBuilder.CreateIcoSphere("weathered boulder",{radius:rad, subdivisions:1},scene);
-      fb.parent=root;fb.position.y=.6;fb.scaling.y=.45+rand()*.55;fb.material=materials.ground2;fb.isPickable=false;
-      rockSpots.push({root,fb,scale});
-    }
-    return rockSpots;
   }
   function loadPlanet(index, initial=false, keepFlying=false){
     const p=PLANETS[index];if(!p)return;
@@ -948,31 +1560,11 @@
     spaceZone="surface";
 
     createSkyPlanets();
-    const rockSpots=createTerrain();
-    const floraEntries=createEnvironment();
+    createTerrain();
+    buildSurfaceProps(token); // forests, boulder fields, mineral veins, herds (models stream in below)
     // Everything created synchronously above belongs to this planet and is disposed on the next load.
     planetOwnedMaterials=scene.materials.filter(m=>!materialsBefore.has(m));
 
-    // Load real CC0 Quaternius GLB trees & rocks from internet (cached)
-    getContainer(p.treeUrl).then(container=>{
-      if(token!==planetLoadToken)return;
-      floraEntries.forEach(({root,fb,scale},i)=>{
-        if(root.isDisposed())return;
-        const inst=container.instantiateModelsToScene(name=>`${p.id}-tree-${i}-${name}`,false);
-        normalizeAndPlaceInstance(inst,root,p.treeHeight*scale);
-        fb.dispose();
-      });
-    }).catch(err=>console.warn(`Tree GLB unavailable for ${p.name}:`,err));
-
-    getContainer(p.rockUrl).then(container=>{
-      if(token!==planetLoadToken)return;
-      rockSpots.forEach(({root,fb,scale},i)=>{
-        if(root.isDisposed())return;
-        const inst=container.instantiateModelsToScene(name=>`${p.id}-rock-${i}-${name}`,false);
-        normalizeAndPlaceInstance(inst,root,p.rockHeight*scale);
-        fb.dispose();
-      });
-    }).catch(err=>console.warn(`Rock GLB unavailable for ${p.name}:`,err));
 
     // Place explorer & parked ship cleanly (or stay airborne if warped by ship)
     if(keepFlying&&shipRoot){
@@ -987,7 +1579,7 @@
       camState.shipYawOffset=0;camState.shipPitch=0.16;camState.shipRadius=15.5;
       $("flightHud").classList.add("active");
       $("flightPrompt").classList.remove("active");
-      $("scannerHint").textContent=`Orbital entry into ${p.name}. Descend or press G to land.`;
+      $("scannerHint").textContent=`Orbital entry into ${p.name}. Descend or press F to land.`;
     }else{
       shipPhys.vel.set(0,0,0);
       shipPhys.yawVel=0;shipPhys.pitchVel=0;shipPhys.rollVel=0;
@@ -1098,21 +1690,6 @@
     playerRoot.checkCollisions=true;
     playerRoot.ellipsoid=new BABYLON.Vector3(.5,1,.5);
   }
-  function createPlant(x,z){
-    const root=new BABYLON.TransformNode("biome-flora",scene);
-    root.parent=worldRoot;
-    // Trunk base sits at the lowest ground around it and slightly buried, so slopes never expose it
-    root.position.set(x,footprintMin(x,z,0.9)-0.35,z);
-    alignToGround(root,x,z,0.12,rand()*Math.PI*2);
-    const fb=new BABYLON.TransformNode("flora-fallback",scene);fb.parent=root;
-    const stem=BABYLON.MeshBuilder.CreateCylinder("stem",{height:2.4,diameterTop:.08,diameterBottom:.18,tessellation:7},scene);
-    stem.parent=fb;stem.position.y=1.2;stem.material=materials.bark;
-    const canopy=BABYLON.MeshBuilder.CreateSphere("fern canopy",{diameter:1.3,segments:6},scene);
-    canopy.parent=fb;canopy.scaling.set(1,.7,1);canopy.position.y=1.9;canopy.material=materials.plant;
-    root.metadata={kind:"flora",name:currentPlanet.floraName,scanned:false,harvestable:true};
-    flora.push(root);
-    return {root,fb,scale:0.75+rand()*0.6};
-  }
   function createCrystal(x,z){
     const root=new BABYLON.TransformNode("mineral-deposit",scene);
     root.parent=worldRoot;root.position.set(x,footprintMin(x,z,0.7)-0.15,z);
@@ -1144,17 +1721,6 @@
     const bm=BABYLON.Mesh.MergeMeshes(parts,true,true);if(bm){bm.parent=root;bm.material=materials.creature;bm.isPickable=false;}
     const em=BABYLON.Mesh.MergeMeshes(eyes,true,true);if(em){em.parent=root;em.material=materials.eye;em.isPickable=false;}
     root.metadata={kind:"fauna",name:currentPlanet.faunaName,scanned:false};fauna.push(root);
-  }
-  function createEnvironment(){
-    const floraEntries=[];
-    const R=MAP_HALF-160;
-    for(let i=0;i<214;i++){let a=rand()*Math.PI*2,r=20+Math.sqrt(rand())*R;floraEntries.push(createPlant(Math.cos(a)*r,Math.sin(a)*r));}
-    // Guarantee scenic nearby landmarks around landing zone
-    for(let i=0;i<6;i++){let a=rand()*Math.PI*2,r=18+rand()*34;floraEntries.push(createPlant(Math.cos(a)*r,Math.sin(a)*r));}
-    for(let i=0;i<116;i++){let a=rand()*Math.PI*2,r=12+Math.sqrt(rand())*R;createCrystal(Math.cos(a)*r,Math.sin(a)*r);}
-    for(let i=0;i<4;i++){let a=rand()*Math.PI*2,r=12+rand()*26;createCrystal(Math.cos(a)*r,Math.sin(a)*r);}
-    for(let i=0;i<36;i++){let a=rand()*Math.PI*2,r=30+Math.sqrt(rand())*1500;createCreature(Math.cos(a)*r,Math.sin(a)*r);}
-    return floraEntries;
   }
   function createShip(){
     shipRoot=new BABYLON.TransformNode("ranger ship",scene);
@@ -1343,11 +1909,11 @@
     keys[e.code]=true;
     if(["Space","ArrowUp","ArrowDown"].includes(e.code))e.preventDefault();
     if(e.repeat)return;
-    if(state.dead&&e.code!=="Escape")return;
+    if((state.dead||state.paused)&&e.code!=="Escape")return; // only Escape (resume) works while paused or dead
     if(e.code==="KeyE"&&!state.flying)scanTarget();
     if(e.code==="KeyQ"&&!state.flying)toggleFirstPerson();
-    if(e.code==="KeyF"){if(state.flying)firePlasmaCannons();else collectTarget();}
-    if(e.code==="KeyG")toggleFlight();
+    if(e.code==="KeyF")toggleFlight();                       // board / auto-land / abort / disembark
+    if(e.code==="KeyG"&&!state.flying)collectTarget();        // collect minerals / harvest flora
     if(e.code==="KeyB"&&state.flying){
       shipPhys.manualGear=!shipPhys.manualGear;
       toast(shipPhys.manualGear?"LANDING GEAR DEPLOYED":"LANDING GEAR AUTO / RETRACT");
@@ -1368,7 +1934,7 @@
     if(e.code==="KeyC")openPanel("craft");
     if(e.code==="KeyJ")openPanel("discoveries");
     if(e.code==="KeyM")openPanel("map");
-    if(e.code==="Escape")togglePause();
+    if(e.code==="Escape"&&performance.now()-lastUnlockAt>300)togglePause();
   });
   window.addEventListener("keyup",e=>keys[e.code]=false);
   function finishDisembark(){
@@ -1413,7 +1979,7 @@
       updateCamera(0);
       $("flightHud").classList.add("active");
       $("flightPrompt").classList.remove("active");
-      $("scannerHint").textContent="Flight online. Hold Space to lift off · G to auto-land anywhere.";
+      $("scannerHint").textContent="Flight online. Hold Space to lift off · F to auto-land anywhere · LMB to fire.";
       toast("RANGER CONTROL LINK — ENGINES WARMING");
     }else{
       if(shipPhys.autoLanding){
@@ -1433,55 +1999,177 @@
         shipPhys.braking=false;
         shipPhys.manualGear=true;
         shipPhys.autoLevel=true;
-        toast("AUTO-LANDING SEQUENCE ENGAGED — [G] TO ABORT");
+        toast("AUTO-LANDING SEQUENCE ENGAGED — [F] TO ABORT");
       }
     }
   }
-  function firePlasmaCannons(){
-    if(!shipRoot||shipPhys.fireCooldown>0)return;
-    shipPhys.fireCooldown=0.2;
-    const pitch=shipRoot.rotation.x,yaw=shipRoot.rotation.y;
-    const fwd=new BABYLON.Vector3(Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).normalize();
-    const right=new BABYLON.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
-    if(!materials.plasmaBolt){
-      materials.plasmaBolt=new BABYLON.StandardMaterial("plasma-bolt-mat",scene);
-      materials.plasmaBolt.emissiveColor=new BABYLON.Color3(0.35,0.95,1.0);
-      materials.plasmaBolt.disableLighting=true;
-    }
-    const boltMat=materials.plasmaBolt;
-    [-1.8,1.8].forEach(offset=>{
-      const bolt=BABYLON.MeshBuilder.CreateCylinder("plasma-bolt",{height:2.4,diameter:0.22,tessellation:6},scene);
-      bolt.material=boltMat;
-      bolt.position.copyFrom(shipRoot.position.add(fwd.scale(5.4)).add(right.scale(offset)));
-      bolt.position.y+=0.85;
-      bolt.rotation.x=pitch+Math.PI/2;
-      bolt.rotation.y=yaw;
-      bolt.isPickable=false;
-      plasmaBolts.push({mesh:bolt,vel:fwd.scale(130),life:2.0});
+  /* ---------- ship cannons ----------
+     Alternating twin barrels converge on the reticle's aim point. Bolts inherit the ship's velocity.
+     A hostile near the reticle is locked; firing close to its lead pip (intercept point) gets a light aim assist.
+     The guns gimbal at most SHIP_GUNS.gimbal from the nose. Every shot adds heat; at 100 the guns lock out
+     until they have vented back to SHIP_GUNS.resume. */
+  const SHIP_GUNS={interval:0.085,speed:260,damage:20,splashR:3.2,splashK:0.35,impulse:900,
+    heat:3.3,cool:34,coolDelay:0.25,resume:35,gimbal:0.42,assist:0.055,lockCone:0.14,lockKeep:0.22,
+    range:900,life:3.2,spread:0.0022,
+    barrels:[new BABYLON.Vector3(-1.8,0.85,5.4),new BABYLON.Vector3(1.8,0.85,5.4)],
+    bore:new BABYLON.Vector3(0,0.85,5.4)};
+  let boltBase=null,shipFlashes=null;
+  const shipForward=()=>{const p=shipRoot.rotation.x,y=shipRoot.rotation.y;
+    return new BABYLON.Vector3(Math.sin(y)*Math.cos(p),-Math.sin(p),Math.cos(y)*Math.cos(p)).normalize();};
+  function ensureShipGunFX(){
+    if(boltBase)return;
+    const bm=new BABYLON.StandardMaterial("ship-bolt-mat",scene);
+    bm.emissiveColor=new BABYLON.Color3(0.80,0.93,1.0);bm.disableLighting=true;
+    boltBase=BABYLON.MeshBuilder.CreateCylinder("ship-bolt",{height:3.4,diameterTop:0.08,diameterBottom:0.2,tessellation:8},scene);
+    boltBase.rotation.x=Math.PI/2;boltBase.bakeCurrentTransformIntoVertices(); // long axis -> +Z for lookAt
+    boltBase.material=bm;boltBase.isPickable=false;
+    boltBase.position.set(0,-1e5,0); // template parked out of view; bolts are cheap instances of it
+    const fm=new BABYLON.StandardMaterial("ship-flash-mat",scene);
+    fm.emissiveColor=new BABYLON.Color3(1,0.94,0.84);fm.disableLighting=true;fm.alpha=0.85;
+    shipFlashes=SHIP_GUNS.barrels.map((b,i)=>{
+      const f=BABYLON.MeshBuilder.CreateSphere("ship-flash-"+i,{diameter:0.7,segments:8},scene);
+      f.material=fm;f.parent=shipRoot;f.position.copyFrom(b);f.position.z+=0.6;f.isPickable=false;f.setEnabled(false);
+      return f;
     });
   }
+  function firePlasmaCannons(){
+    if(!shipRoot||shipPhys.fireCooldown>0||shipPhys.overheated)return;
+    ensureShipGunFX();
+    const G=SHIP_GUNS;
+    shipPhys.fireCooldown=G.interval;
+    const bi=shipPhys.barrel;shipPhys.barrel=1-bi;
+    const muzzle=BABYLON.Vector3.TransformCoordinates(G.barrels[bi],shipRoot.computeWorldMatrix(true));
+    const aim=shipPhys.aimPoint||muzzle.add(shipForward().scale(420));
+    const dir=aim.subtract(muzzle);
+    if(dir.lengthSquared()<1e-4)dir.copyFrom(shipForward());
+    dir.normalize();
+    dir.x+=(Math.random()-.5)*2*G.spread;dir.y+=(Math.random()-.5)*2*G.spread;dir.z+=(Math.random()-.5)*2*G.spread;dir.normalize();
+    const vel=dir.scale(G.speed).addInPlace(shipPhys.vel); // inherit the ship's momentum
+    const mesh=boltBase.createInstance("ship-bolt");
+    mesh.isPickable=false;mesh.position.copyFrom(muzzle);mesh.lookAt(muzzle.add(vel));
+    plasmaBolts.push({mesh,pos:muzzle.clone(),vel,life:G.life});
+    shipPhys.heat=Math.min(100,shipPhys.heat+G.heat);shipPhys.coolT=G.coolDelay;
+    if(shipPhys.heat>=100){shipPhys.overheated=true;toast("CANNONS OVERHEATED — VENTING");}
+    const f=shipFlashes[bi];
+    f.setEnabled(true);f.scaling.set(0.6+Math.random()*0.4,0.6+Math.random()*0.4,1.4+Math.random()*0.8);
+    shipPhys.flashT=0.045;shipPhys.gunKick=1;
+    if(shipPhys.camMode===1)camShake=Math.max(camShake,0.03);
+  }
+  // Where to aim so a bolt (ship velocity + muzzle speed) meets a target moving at Vt. Returns the aim point or null.
+  function interceptPoint(S,P,Vt){
+    const s=SHIP_GUNS.speed,Vr=Vt.subtract(shipPhys.vel),D=P.subtract(S);
+    const a=V3.Dot(Vr,Vr)-s*s,b=2*V3.Dot(D,Vr),c=V3.Dot(D,D);
+    let t;
+    if(Math.abs(a)<1e-6)t=b!==0?-c/b:-1;
+    else{
+      const disc=b*b-4*a*c;if(disc<0)return null;
+      const r=Math.sqrt(disc),t1=(-b-r)/(2*a),t2=(-b+r)/(2*a);
+      t=Math.min(t1,t2)>0?Math.min(t1,t2):Math.max(t1,t2);
+    }
+    if(!(t>0)||t>SHIP_GUNS.life)return null;
+    return P.add(Vr.scale(t));
+  }
+  // Distance along a ray to the terrain (bisection-refined), or -1 if it stays clear.
+  function rayTerrain(o,d,maxT){
+    for(let t=10;t<maxT;t+=8){
+      const p=o.add(d.scale(t));
+      if(p.y<heightAt(p.x,p.z)){
+        let lo=t-8,hi=t;
+        for(let k=0;k<6;k++){const mid=(lo+hi)/2,q=o.add(d.scale(mid));if(q.y<heightAt(q.x,q.z))hi=mid;else lo=mid;}
+        return hi;
+      }
+    }
+    return -1;
+  }
+  // Per frame while flying (after the camera moved): target lock, lead, aim point and gimbal limit.
+  function updateShipAim(dt){
+    if(!state.flying||!shipRoot){shipPhys.lock=null;shipPhys.lead=null;shipPhys.aimPoint=null;return;}
+    const G=SHIP_GUNS,fwd=shipForward();
+    const S=BABYLON.Vector3.TransformCoordinates(G.bore,shipRoot.computeWorldMatrix(true));
+    // Aim ray: the view in the cockpit/nose cameras (free-look aims, within the gimbal); the ship's boresight in chase views
+    const fromView=shipPhys.camMode===1||shipPhys.camMode===2;
+    const o=fromView?aimOrigin:S,d=fromView?aimDir:fwd;
+    // Lock: the live hostile closest to the aim ray (the current lock is kept within a wider cone)
+    const prev=shipPhys.lock;let lock=null,best=Infinity;
+    for(const m of monsters){
+      if(m.dead)continue;
+      const v=monsterCenter(m).subtract(o),dist=v.length();
+      if(dist<5||dist>G.range)continue;
+      const ang=Math.acos(clamp(V3.Dot(v.scaleInPlace(1/dist),d),-1,1));
+      const cone=m===prev?G.lockKeep:G.lockCone,score=ang-(m===prev?0.05:0);
+      if(ang<cone&&score<best){best=score;lock=m;}
+    }
+    if(lock!==prev)shipPhys.lockT=0;
+    shipPhys.lock=lock;shipPhys.lockT=Math.min(1,shipPhys.lockT+dt*4);
+    // Aim point: terrain under the ray, or 420 m out
+    const hit=rayTerrain(o,d,G.range);
+    let aim=o.add(d.scale(hit>0?hit:420));
+    shipPhys.lead=null;shipPhys.assist=false;
+    if(lock){
+      const lp=interceptPoint(S,monsterCenter(lock),lock.vel);
+      if(lp){
+        shipPhys.lead=lp;
+        const ld=lp.subtract(o).normalize();
+        if(Math.acos(clamp(V3.Dot(ld,d),-1,1))<G.assist){aim=lp;shipPhys.assist=true;}
+      }
+    }
+    // Gimbal limit relative to the nose
+    let gd=aim.subtract(S);const gl=Math.max(gd.length(),1e-6);gd.scaleInPlace(1/gl);
+    const cosA=V3.Dot(gd,fwd);shipPhys.gimbaled=false;
+    if(cosA<Math.cos(G.gimbal)){
+      const perp=gd.subtract(fwd.scale(cosA)),pl=perp.length();
+      gd=pl>1e-5?fwd.scale(Math.cos(G.gimbal)).add(perp.scaleInPlace(1/pl).scale(Math.sin(G.gimbal))):fwd.clone();
+      aim=S.add(gd.scale(Math.min(gl,420)));shipPhys.gimbaled=true;shipPhys.assist=false;
+    }
+    shipPhys.aimPoint=aim;
+  }
+  function boltImpact(p,onTerrain){
+    const G=SHIP_GUNS;
+    if(onTerrain){
+      spawnSpark(p,"#ffe4c2",1.3);spawnDust(p);
+      for(const m of monsters){ // small plasma splash
+        if(m.dead)continue;
+        const c=monsterCenter(m),dd=V3.Distance(c,p),reach=G.splashR+m.radius;
+        if(dd<reach){const k=1-dd/reach,dir=c.subtract(p);dir.y=Math.max(dir.y,0)+0.6;dir.normalize();damageMonster(m,G.damage*G.splashK*k,dir.scale(G.impulse*0.6*k));}
+      }
+    }else spawnSpark(p,"#e3f4ff",1.0);
+    for(let j=resources.length-1;j>=0;j--){
+      const r=resources[j];
+      if(!r.metadata?.collectible||r.isDisposed())continue;
+      if(V3.Distance(p,r.position)<4){mineDeposit(r,"MINERAL MINED BY SHIP CANNON — +3 FERRITE DUST");break;}
+    }
+  }
   function updatePlasmaBolts(dt){
+    const G=SHIP_GUNS;
+    // heat venting, muzzle flash and recoil timers
+    if(shipPhys.coolT>0)shipPhys.coolT-=dt;
+    else shipPhys.heat=Math.max(0,shipPhys.heat-G.cool*dt);
+    if(shipPhys.overheated&&shipPhys.heat<=G.resume){shipPhys.overheated=false;toast("CANNONS VENTED — READY");}
+    if(shipPhys.flashT>0){shipPhys.flashT-=dt;if(shipPhys.flashT<=0&&shipFlashes)shipFlashes.forEach(f=>f.setEnabled(false));}
+    shipPhys.gunKick*=Math.exp(-14*dt);
+    if(hitFlashT>0)hitFlashT-=dt;
     for(let i=plasmaBolts.length-1;i>=0;i--){
       const b=plasmaBolts[i];
       b.life-=dt;
-      b.mesh.position.addInPlace(b.vel.scale(dt));
-      let hit=false;
+      const next=b.pos.add(b.vel.scale(dt));
+      let done=false;
+      // swept hit test along this frame's path, so fast bolts cannot tunnel through a target
       for(const m of monsters){
         if(m.dead)continue;
-        if(BABYLON.Vector3.Distance(b.mesh.position,monsterCenter(m))<m.radius+1.2){
-          damageMonster(m,45,b.vel.normalizeToNew().scale(1400));
-          spawnSpark(b.mesh.position,"#4ff0ff");hit=true;break;
+        const h=segClosest(b.pos,next,monsterCenter(m));
+        if(h.d<m.radius+0.5){
+          damageMonster(m,G.damage,b.vel.normalizeToNew().scale(G.impulse));
+          boltImpact(h.p,false);done=true;break;
         }
       }
-      if(!hit)for(let j=resources.length-1;j>=0;j--){
-        const r=resources[j];
-        if(!r.metadata?.collectible||r.isDisposed())continue;
-        if(BABYLON.Vector3.Distance(b.mesh.position,r.position)<3.6){
-          mineDeposit(r,"MINERAL MINED BY SHIP CANNON — +3 FERRITE DUST");
-          hit=true;break;
-        }
+      if(!done&&next.y<heightAt(next.x,next.z)){
+        let lo=0,hi=1; // refine the ground contact along the segment
+        for(let k=0;k<5;k++){const mid=(lo+hi)/2,q=V3.Lerp(b.pos,next,mid);if(q.y<heightAt(q.x,q.z))hi=mid;else lo=mid;}
+        const p=V3.Lerp(b.pos,next,hi);p.y=heightAt(p.x,p.z)+0.1;
+        boltImpact(p,true);done=true;
       }
-      if(hit||b.life<=0){b.mesh.dispose();plasmaBolts.splice(i,1);}
+      b.pos.copyFrom(next);b.mesh.position.copyFrom(next);
+      if(done||b.life<=0){b.mesh.dispose();plasmaBolts.splice(i,1);}
     }
   }
   function moveShip(dt){
@@ -1690,14 +2378,23 @@
     if(keys.KeyD||keys.ArrowRight)move.addInPlace(right);
     if(keys.KeyA||keys.ArrowLeft)move.subtractInPlace(right);
     if(move.lengthSquared()>0){
-      move.normalize();const sprint=keys.ShiftLeft||keys.ShiftRight?1.7:1;
+      move.normalize();
+      const aimT=weaponState.aimT,aimMove=1+((curWeapon().aim?.move??1)-1)*aimT;
+      const sprint=(keys.ShiftLeft||keys.ShiftRight)&&aimT<0.05?1.7:1; // no sprinting while aiming
       const airControl=playerPhys.grounded?1:0.55;
-      const step=state.playerSpeed*sprint*dt*60*airControl;
+      const step=state.playerSpeed*sprint*aimMove*dt*60*airControl;
       const nextX = playerRoot.position.x + move.x * step;
       const nextZ = playerRoot.position.z + move.z * step;
       if (Number.isFinite(nextX) && Number.isFinite(nextZ)) {
-        playerRoot.position.x = nextX;
-        playerRoot.position.z = nextZ;
+        // Cliffs: refuse steps steeper than ~53 degrees that climb above the feet (slide along instead)
+        const px=playerRoot.position.x,pz=playerRoot.position.z,py=playerRoot.position.y,h0=walkHeight(px,pz);
+        const tooSteep=(x,z)=>{const hn=walkHeight(x,z);return hn>py+0.3&&(hn-h0)>Math.hypot(x-px,z-pz)*1.35;};
+        let nx=nextX,nz=nextZ;
+        if(tooSteep(nx,nz)){
+          if(!tooSteep(nx,pz))nz=pz;else if(!tooSteep(px,nz))nx=px;else{nx=px;nz=pz;}
+        }
+        playerRoot.position.x = nx;
+        playerRoot.position.z = nz;
         playerRoot.rotation.y=Math.atan2(move.x,move.z);
       }
       playerPhys.sprinting=sprint>1;
@@ -1711,6 +2408,7 @@
     playerRoot.position.x+=playerPhys.knock.x*dt;
     playerRoot.position.z+=playerPhys.knock.z*dt;
     playerPhys.knock.scaleInPlace(Math.exp(-(playerPhys.grounded?7:0.8)*dt));
+    pushOutOfProps(playerRoot.position,0.45); // tree trunks and boulders are solid
     // Vertical physics with this planet's gravity: jump height really differs per world
     const g=planetG();
     const ground=walkHeight(playerRoot.position.x,playerRoot.position.z);
@@ -1774,9 +2472,9 @@
     updateObjective();if(msg)toast(msg);
   }
   const DIRECTIVES=[
-    {title:"THE QUIET<br>FRONTIER",text:"Survey the surface. Recover ferrite (F at mineral deposits) to restore your scanner relay.",goal:3,label:"FERRITE COLLECTED",value:()=>state.stats.ferrite},
-    {title:"ORGANIC<br>RESERVES",text:"Harvest flora (F near plants) for carbon. Carbon feeds O₂ canisters and med injectors.",goal:4,label:"CARBON HARVESTED",value:()=>state.stats.carbon},
-    {title:"HOSTILE<br>BIOME",text:"Predators emerge from the wilds. Eliminate 5 hostiles (RMB / T to fire).",goal:5,label:"HOSTILES ELIMINATED",value:()=>state.stats.kills},
+    {title:"THE QUIET<br>FRONTIER",text:"Survey the surface. Recover ferrite (G at mineral deposits) to restore your scanner relay.",goal:3,label:"FERRITE COLLECTED",value:()=>state.stats.ferrite},
+    {title:"ORGANIC<br>RESERVES",text:"Harvest flora (G near plants) for carbon. Carbon feeds O₂ canisters and med injectors.",goal:4,label:"CARBON HARVESTED",value:()=>state.stats.carbon},
+    {title:"HOSTILE<br>BIOME",text:"Predators emerge from the wilds. Eliminate 5 hostiles (LMB to fire · hold RMB to aim).",goal:5,label:"HOSTILES ELIMINATED",value:()=>state.stats.kills},
     {title:"SYSTEM<br>SURVEYOR",text:"Fly the Ranger to every world of the Lysara system.",goal:3,label:"WORLDS VISITED",value:()=>state.visitedPlanets.size}
   ];
   function updateObjective(){
@@ -1797,16 +2495,20 @@
     time+=dt;if(state.flying)moveShip(dt);else movePlayer(dt);
     updateWeapons(dt);
     updateCamera(dt);
+    updateShipAim(dt);
+    updateFlightHUD(dt);
     updateProjectiles(dt);
     updateMonsters(dt);
     updateSpawner(dt);
     updatePickups(dt);
     updateFX(dt);
+    updateSurfaceProps(dt);
     updateSurvival(dt);
     const shell=$("game-shell");
     shell.classList.toggle("flying",!!state.flying);
     shell.classList.toggle("cam-cockpit",!!state.flying&&shipPhys.camMode===1);
     shell.classList.toggle("fp-mode",!!camState.fpMode&&!state.flying);
+    shell.classList.toggle("aiming",weaponState.aimT>0.5&&!weaponState.scoped);
     const pos=state.flying&&shipRoot?shipRoot.position:playerRoot.position;
     $("coords").textContent=`X ${pos.x>=0?"+":""}${pos.x.toFixed(1)} / Z ${pos.z>=0?"+":""}${pos.z.toFixed(1)}`;
     skyPlanets.forEach((sp,i)=>{sp.mesh.rotation.y+=dt*(0.03+i*0.012);});
@@ -1832,12 +2534,22 @@
       updateTarget();
       const nearShip=BABYLON.Vector3.Distance(playerRoot.position,shipRoot.position)<23;
       const fp=$("flightPrompt");
-      fp.innerHTML=`<kbd>G</kbd> BOARD RANGER SURVEYOR`;
+      fp.innerHTML=`<kbd>F</kbd> BOARD RANGER SURVEYOR`;
       fp.classList.toggle("active",nearShip);
     }
   }
   function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),2300);}
-  function togglePause(){state.paused=!state.paused;camState.dragging=false;$("pauseScreen").classList.toggle("hidden",!state.paused);}
+  function togglePause(){
+    state.paused=!state.paused;camState.dragging=false;weaponState.mouseTrigger=false;weaponState.aimHeld=false;
+    $("pauseScreen").classList.toggle("hidden",!state.paused);
+    if(state.paused)unlockPointer();else lockPointer(); // re-capture on resume (the browser may ask for one more click)
+  }
+  // Any menu (pause / panels / death) hides the ship HUD layers so they never stack on the menu
+  function syncMenuOpen(){
+    const open=!$("pauseScreen").classList.contains("hidden")||!$("panelWrap").classList.contains("hidden");
+    $("game-shell").classList.toggle("menu-open",open);
+  }
+  {const mo=new MutationObserver(syncMenuOpen);["pauseScreen","panelWrap"].forEach(id=>mo.observe($(id),{attributes:true,attributeFilter:["class"]}));}
   $("pauseBtn").addEventListener("click",togglePause);$("resumeBtn").addEventListener("click",togglePause);
 
   function getTerrainMapCanvas(planet){
@@ -1849,7 +2561,9 @@
       const wx=(px/(size-1)*2-1)*MAP_HALF;
       const wz=(py/(size-1)*2-1)*MAP_HALF;
       const h=planet.heightFn(wx,wz);
-      const shade=Math.max(0.45,Math.min(1.45,0.88+h*0.095));
+      // Height tint + north-west hillshade so ranges, mesas and valleys read on the map
+      const hs=(planet.heightFn(wx-18,wz-18)-h)*0.035;
+      const shade=Math.max(0.45,Math.min(1.45,0.92+h*0.006+hs));
       let r=base.r*255*shade,g=base.g*255*shade,b=base.b*255*shade;
       if(planet.basin==="lava"&&h<(planet.basinLevel??-10.5)){r=245;g=88+Math.sin(wx*0.08)*20;b=24;}
       else if(planet.basin==="ice"&&h<(planet.basinLevel??-9.5)){r=82;g=168;b=222;}
@@ -2115,7 +2829,7 @@
 
     // Flora
     ctx.fillStyle="rgba(160,235,165,0.8)";
-    flora.forEach(o=>{if(o.isDisposed())return;const [x,y]=toPx(o.position.x,o.position.z);ctx.beginPath();ctx.arc(x,y,2.8,0,Math.PI*2);ctx.fill();});
+    flora.forEach(o=>{if(o.isDisposed())return;const [x,y]=toPx(o.position.x,o.position.z);ctx.beginPath();ctx.arc(x,y,1.6,0,Math.PI*2);ctx.fill();});
     // Fauna
     ctx.fillStyle="#ffe0a8";
     fauna.forEach(o=>{if(o.isDisposed())return;const [x,y]=toPx(o.position.x,o.position.z);ctx.beginPath();ctx.arc(x,y,3.5,0,Math.PI*2);ctx.fill();});
@@ -2213,122 +2927,246 @@
       canvasEl._planetNodes.push({x:np.x,y:np.y,r:o.r+12,index:i});
     });
   }
+  /* ---------- cockpit dashboard (glass panes) ---------- */
+  let ckTextAt=-1;
+  function ckBar(id,v,state){ // state: "" | "warn" | "crit"
+    const el=$(id);if(!el)return;
+    el.style.width=`${clamp(v,0,100).toFixed(1)}%`;
+    if(el.dataset.s!==state){el.dataset.s=state;el.className=state;}
+  }
+  const lowState=v=>v<18?"crit":v<35?"warn":"";
+  function ckText(id,txt,cls){const el=$(id);if(!el)return;if(el.textContent!==txt)el.textContent=txt;if(cls!==undefined&&el.className!==cls)el.className=cls;}
   function updateCockpitUI(spd,alt,vSpeed,hdg,gearLabel){
     if(shipPhys.camMode!==1)return;
-    const elVel=$("cpVel"),elAlt=$("cpAlt"),elHdg=$("cpHdg"),elVS=$("cpVS"),elNeedle=$("cpVSNeedle");
-    if(elVel)elVel.textContent=`${Math.round(spd*14)} KM/H`;
-    if(elAlt)elAlt.textContent=`${alt.toFixed(0)} M`;
-    if(elHdg)elHdg.textContent=`HDG ${String(Math.round(hdg)).padStart(3,"0")}°`;
-    if(elVS)elVS.textContent=`${vSpeed>=0?"+":""}${vSpeed.toFixed(1)}`;
-    if(elNeedle)elNeedle.style.bottom=`${clamp(50+vSpeed*1.6,6,94)}%`;
-    if($("cpBoostBar"))$("cpBoostBar").style.width=`${shipPhys.boostEnergy}%`;
-    if($("cpBoostPct"))$("cpBoostPct").textContent=`${Math.round(shipPhys.boostEnergy)}%`;
-    if($("cpShieldBar"))$("cpShieldBar").style.width=`${shipPhys.shields}%`;
-    if($("cpLifeBar"))$("cpLifeBar").style.width=`${state.oxygen}%`;
-    if($("cpEngineBar"))$("cpEngineBar").style.width=`${clamp(35+spd*0.9+(shipPhys.boosting?25:0),20,100)}%`;
-
-    // Overhead Attitude / Horizon sphere + Power Distribution pod + Sub-screens
-    const pitchDeg=Math.round(-shipRoot.rotation.x*180/Math.PI);
-    const rollDeg=Math.round(-shipRoot.rotation.z*180/Math.PI);
-    if($("cpPitchDeg"))$("cpPitchDeg").textContent=`${pitchDeg>=0?"+":""}${pitchDeg}°`;
-    if($("cpRollDeg"))$("cpRollDeg").textContent=`${rollDeg}°`;
-    if($("cpHorizon"))$("cpHorizon").style.transform=`rotate(${rollDeg}deg) translateY(${clamp(pitchDeg*0.8,-22,22)}px)`;
-    if($("cpPwrReac"))$("cpPwrReac").style.width=`${clamp(82+Math.sin(time*1.3)*8,60,100)}%`;
-    if($("cpPwrThr"))$("cpPwrThr").style.width=`${clamp(28+spd*0.95+(shipPhys.boosting?35:0),20,100)}%`;
-    if($("cpPwrSys"))$("cpPwrSys").style.width=`${clamp(70+state.oxygen*0.25,20,100)}%`;
-    if($("cpPwrShd"))$("cpPwrShd").style.width=`${shipPhys.shields}%`;
-    if($("cpSubO2"))$("cpSubO2").textContent=Math.round(state.oxygen);
-    if($("cpSubTh"))$("cpSubTh").textContent=Math.round(state.thermal);
-    if($("cpSubHp"))$("cpSubHp").textContent=Math.round(state.health);
-    if($("cpSubGear"))$("cpSubGear").textContent=gearLabel;
-    if($("cpSubMode"))$("cpSubMode").textContent=shipPhys.autoLevel?"STAB":"FREE";
-    if($("cpSubPlanet"))$("cpSubPlanet").textContent=currentPlanet.name;
-
-    // Compass ribbon text
-    const dirs=["N","NE","E","SE","S","SW","W","NW"];
-    const step=Math.round(hdg/45)%8;
-    const tape=[];
-    for(let k=-2;k<=2;k++)tape.push(dirs[(step+k+8)%8]);
-    if($("cpCompassTape"))$("cpCompassTape").textContent=tape.join(" · · ");
-
-    // GPS target screen
+    // Inertia sway + cannon recoil on the dashboard
+    const dash=$("ckDash");
+    if(dash){
+      const sx=clamp(-shipPhys.yawVel*6,-10,10);
+      const sy=clamp(-vSpeed*0.25,-8,8)+shipPhys.gunKick*2.2;
+      dash.style.transform=`translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px)`;
+    }
+    drawCockpitRadar();
+    if(time-ckTextAt<0.1)return; // text & bars at 10 Hz
+    ckTextAt=time;
+    const thrust=clamp(spd/88*100,0,100);
+    ckBar("ckShield",shipPhys.shields,lowState(shipPhys.shields));ckText("ckShieldV",String(Math.round(shipPhys.shields)));
+    ckBar("ckLife",state.oxygen,lowState(state.oxygen));ckText("ckLifeV",String(Math.round(state.oxygen)));
+    ckBar("ckBoost",shipPhys.boostEnergy,lowState(shipPhys.boostEnergy));ckText("ckBoostV",String(Math.round(shipPhys.boostEnergy)));
+    ckBar("ckThrust",thrust,"");ckText("ckThrustV",String(Math.round(thrust)));
+    ckText("ckMode",`${shipPhys.autoLevel?"STAB":"FREE"} · ${gearLabel}`);
+    const heat=shipPhys.heat,hot=heat>65;
+    ckBar("ckHeat",heat,shipPhys.overheated?"crit":hot?"warn":"");ckText("ckHeatV",String(Math.round(heat)));
+    ckText("ckGunState",shipPhys.overheated?"OVERHEAT":hot?"HOT":"READY",shipPhys.overheated?"crit":hot?"warn":"");
+    const lk=shipPhys.lock;
+    if(lk){
+      ckText("ckLock",lk.cfg.name.toUpperCase(),"lock");
+      ckText("ckLockDist",`${Math.round(V3.Distance(lk.root.position,shipRoot.position))} M`);
+    }else{ckText("ckLock","NO TARGET","");ckText("ckLockDist","");}
     const tgt=getActiveGPSTarget();
-    if(tgt&&$("cpTarget")&&$("cpDist")){
+    if(tgt){
       const pos=shipRoot.position;
       const d=tgt.isPlanet?Math.hypot(tgt.x-pos.x,(tgt.y||0)-pos.y,tgt.z-pos.z):Math.hypot(tgt.x-pos.x,tgt.z-pos.z);
-      $("cpTarget").textContent=tgt.label;
-      $("cpDist").textContent=d>=1000?`${(d/100).toFixed(1)} KM`:`${Math.round(d)} M`;
+      ckText("cpTarget",tgt.label);ckText("cpDist",d>=1000?`${(d/100).toFixed(1)} KM`:`${Math.round(d)} M`);
+    }else{ckText("cpTarget","—");ckText("cpDist","");}
+    ckText("ckPlanet",regionShown?`${currentPlanet.name} · ${regionShown}`:currentPlanet.name);
+    const chip=(id,on,cls="")=>{const el=$(id);if(el)el.className=`ck-chip${on?" on":""}${on&&cls?" "+cls:""}`;};
+    chip("cpBtnGear",shipPhys.gearDeploy>0.5);
+    chip("cpBtnStab",shipPhys.autoLevel);
+    chip("cpBtnLand",shipPhys.autoLanding,"warn");
+  }
+  // Heading-up radar: minerals, hostiles (locked one ringed), GPS route, north marker
+  function drawCockpitRadar(){
+    const rc=$("cockpitRadar");if(!rc||!shipRoot)return;
+    const ctx=rc.getContext("2d"),W=rc.width,H=rc.height,cx=W/2,cy=H/2,R=W*0.46;
+    const pos=shipRoot.position,yaw=shipRoot.rotation.y,range=520;
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle="rgba(255,255,255,0.025)";ctx.beginPath();ctx.arc(cx,cy,R,0,Math.PI*2);ctx.fill();
+    ctx.lineWidth=1.2;
+    [1/3,2/3].forEach(k=>{ctx.strokeStyle="rgba(235,242,245,0.10)";ctx.beginPath();ctx.arc(cx,cy,R*k,0,Math.PI*2);ctx.stroke();});
+    ctx.strokeStyle="rgba(235,242,245,0.22)";ctx.beginPath();ctx.arc(cx,cy,R,0,Math.PI*2);ctx.stroke();
+    ctx.strokeStyle="rgba(235,242,245,0.06)";ctx.beginPath();ctx.moveTo(cx-R,cy);ctx.lineTo(cx+R,cy);ctx.moveTo(cx,cy-R);ctx.lineTo(cx,cy+R);ctx.stroke();
+    // camera field of view wedge
+    const half=Math.min(1.2,camera.fov*0.5*(engine.getRenderWidth()/Math.max(1,engine.getRenderHeight())));
+    ctx.fillStyle="rgba(235,242,245,0.045)";ctx.beginPath();ctx.moveTo(cx,cy);ctx.arc(cx,cy,R,-Math.PI/2-half,-Math.PI/2+half);ctx.closePath();ctx.fill();
+    const rot=yaw-Math.PI,cos=Math.cos(rot),sin=Math.sin(rot);
+    const mapPt=(wx,wz,clampEdge=false)=>{
+      const dx=wx-pos.x,dz=wz-pos.z;
+      let px=(dx*cos-dz*sin)/range,py=(dx*sin+dz*cos)/range;
+      const d=Math.hypot(px,py);
+      if(clampEdge&&d>0.94){px=px/d*0.94;py=py/d*0.94;}
+      return [cx+px*R,cy+py*R,d<=1];
+    };
+    ctx.fillStyle="rgba(236,242,245,0.75)";
+    resources.forEach(o=>{if(!o.metadata?.collectible||o.isDisposed())return;const [x,y,ok]=mapPt(o.position.x,o.position.z);if(ok)ctx.fillRect(x-2,y-2,4,4);});
+    monsters.forEach(m=>{
+      if(m.dead)return;const [x,y,ok]=mapPt(m.root.position.x,m.root.position.z);if(!ok)return;
+      ctx.fillStyle="#ef7a5f";ctx.beginPath();ctx.arc(x,y,3.6,0,Math.PI*2);ctx.fill();
+      if(m===shipPhys.lock){ctx.strokeStyle="#ef7a5f";ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(x,y,8,0,Math.PI*2);ctx.stroke();}
+    });
+    const tgt=getActiveGPSTarget();
+    if(tgt){
+      const [gx,gy]=mapPt(tgt.x,tgt.z,true);
+      ctx.save();ctx.strokeStyle="rgba(235,242,245,0.55)";ctx.setLineDash([5,4]);ctx.lineWidth=1.3;
+      ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(gx,gy);ctx.stroke();ctx.restore();
+      ctx.strokeStyle="rgba(240,246,248,0.95)";ctx.lineWidth=1.5;ctx.beginPath();
+      ctx.moveTo(gx,gy-6);ctx.lineTo(gx+6,gy);ctx.lineTo(gx,gy+6);ctx.lineTo(gx-6,gy);ctx.closePath();ctx.stroke();
     }
-
-    // Animated steering yoke (rotates with yaw/roll, dips/lifts with pitch)
-    const yoke=$("cpYoke");
-    if(yoke){
-      const rollDeg=clamp(-shipRoot.rotation.z*58-shipPhys.yawVel*22,-42,42);
-      const pitchPx=clamp(shipRoot.rotation.x*26,-16,18);
-      yoke.style.transform=`translateY(${pitchPx.toFixed(1)}px) rotate(${rollDeg.toFixed(1)}deg)`;
-    }
-    // Animated throttle lever (slides forward on W/boost, pulls back on S/brake)
-    const th=$("cpThrottle");
-    if(th){
-      const thr=shipPhys.braking?14:keys.KeyS?22:clamp(36+(spd/78)*50+(shipPhys.boosting?12:0),18,86);
-      th.style.bottom=`${thr.toFixed(1)}%`;
-    }
-    // Subtle inertia sway on the whole cockpit rig
-    const rig=$("cpRig");
-    if(rig){
-      const sx=clamp(-shipPhys.yawVel*6,-10,10);
-      const sy=clamp(-vSpeed*0.25,-8,8)+(camShake>0.01?(Math.random()-.5)*camShake*22:0);
-      rig.style.transform=`translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px)`;
-    }
-    // Live LED states on clickable cockpit buttons
-    if($("cpBtnGear"))$("cpBtnGear").classList.toggle("active",shipPhys.gearDeploy>0.5);
-    if($("cpBtnStab"))$("cpBtnStab").classList.toggle("active",shipPhys.autoLevel);
-    if($("cpBtnLand"))$("cpBtnLand").classList.toggle("active",shipPhys.autoLanding);
-
-    // Center MFD live heading-up radar
-    const rc=$("cockpitRadar");
-    if(rc&&shipRoot){
-      const ctx=rc.getContext("2d"),W=rc.width,H=rc.height,cx=W/2,cy=H*0.56,rx=W*0.45,ry=H*0.4;
-      const pos=shipRoot.position,yaw=shipRoot.rotation.y,range=520;
-      ctx.clearRect(0,0,W,H);
-      ctx.strokeStyle="rgba(180,198,194,0.28)";ctx.lineWidth=1;
-      [0.35,0.7,1].forEach(k=>{ctx.beginPath();ctx.ellipse(cx,cy,rx*k,ry*k,0,0,Math.PI*2);ctx.stroke();});
-      ctx.beginPath();ctx.moveTo(cx-rx,cy);ctx.lineTo(cx+rx,cy);ctx.moveTo(cx,cy-ry);ctx.lineTo(cx,cy+ry);ctx.stroke();
-      // Sweep ray
-      const sa=(time*1.6)%(Math.PI*2);
-      ctx.strokeStyle="rgba(220,232,228,0.4)";ctx.lineWidth=1.4;
-      ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(sa)*rx,cy+Math.sin(sa)*ry);ctx.stroke();
-      const rot=yaw-Math.PI,cos=Math.cos(rot),sin=Math.sin(rot);
-      const mapPt=(wx,wz,clampEdge=false)=>{
-        const dx=wx-pos.x,dz=wz-pos.z;
-        let px=(dx*cos-dz*sin)/range,py=(dx*sin+dz*cos)/range;
-        const d=Math.hypot(px,py);
-        if(clampEdge&&d>0.94){px=px/d*0.94;py=py/d*0.94;}
-        return [cx+px*rx,cy+py*ry,d<=1];
-      };
-      // Minerals
-      ctx.fillStyle="#cfd9d6";
-      resources.forEach(o=>{if(!o.metadata?.collectible||o.isDisposed())return;const [x,y,ok]=mapPt(o.position.x,o.position.z);if(ok)ctx.fillRect(x-1.5,y-1.5,3,3);});
-      // Active GPS route line (warm dashed amber matching the industrial theme)
-      if(tgt){
-        const [gx,gy]=mapPt(tgt.x,tgt.z,true);
-        ctx.save();ctx.strokeStyle="#e09b4e";ctx.setLineDash([4,3]);ctx.lineWidth=1.5;
-        ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(gx,gy);ctx.stroke();ctx.restore();
-        ctx.fillStyle="#e0703b";ctx.beginPath();ctx.arc(gx,gy,3.8,0,Math.PI*2);ctx.fill();
-      }
-      // Ship triangle
-      ctx.fillStyle="#f0f5f3";
-      ctx.beginPath();ctx.moveTo(cx,cy-6);ctx.lineTo(cx+5,cy+5);ctx.lineTo(cx,cy+2.5);ctx.lineTo(cx-5,cy+5);ctx.closePath();ctx.fill();
-    }
+    // north marker on the rim
+    const [nx,ny]=mapPt(pos.x,pos.z+range*10,true),na=Math.atan2(ny-cy,nx-cx);
+    ctx.fillStyle="rgba(240,246,248,0.85)";ctx.font="600 15px 'Barlow Condensed',sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.fillText("N",cx+Math.cos(na)*(R-13),cy+Math.sin(na)*(R-13));
+    // own ship
+    ctx.fillStyle="#f2f6f8";ctx.beginPath();ctx.moveTo(cx,cy-9);ctx.lineTo(cx+6.5,cy+7);ctx.lineTo(cx,cy+3.5);ctx.lineTo(cx-6.5,cy+7);ctx.closePath();ctx.fill();
   }
   if($("cpBtnGear"))$("cpBtnGear").addEventListener("click",()=>{shipPhys.manualGear=!shipPhys.manualGear;toast(shipPhys.manualGear?"LANDING GEAR DEPLOYED":"LANDING GEAR AUTO / RETRACT");});
   if($("cpBtnStab"))$("cpBtnStab").addEventListener("click",()=>{shipPhys.autoLevel=!shipPhys.autoLevel;toast(shipPhys.autoLevel?"AUTO-LEVEL STABILIZER ON":"FREE STUNT FLIGHT MODE");});
   if($("cpBtnLand"))$("cpBtnLand").addEventListener("click",()=>{if(state.flying)toggleFlight();});
-  if($("cpBtnFire"))$("cpBtnFire").addEventListener("click",()=>{if(state.flying)firePlasmaCannons();});
   if($("cpBtnMap"))$("cpBtnMap").addEventListener("click",()=>openPanel("map","surface"));
   if($("cpBtnCam"))$("cpBtnCam").addEventListener("click",()=>{shipPhys.camMode=(shipPhys.camMode+1)%SHIP_CAM_NAMES.length;toast(`FLIGHT CAMERA — ${SHIP_CAM_NAMES[shipPhys.camMode]}`);});
+
+  /* ---------- projected flight HUD (canvas over the 3D view) ----------
+     Every ship camera: gun reticle at the real aim point, heat arc, target lock brackets, lead pip, hit ticks.
+     Cockpit camera adds a conformal pitch ladder, heading tape, flight-path marker and speed / altitude boxes. */
+  const HUD_C="rgba(226,240,245,0.88)",HUD_DIM="rgba(226,240,245,0.42)",HUD_WARN="#e6a35a",HUD_CRIT="#ef7a5f";
+  const fhud={cv:null,ctx:null,clean:true};
+  function updateFlightHUD(dt){
+    const cv=fhud.cv||(fhud.cv=$("flightHudCanvas"));if(!cv)return;
+    const ctx=fhud.ctx||(fhud.ctx=cv.getContext("2d"));
+    if(!state.flying||!shipRoot){if(!fhud.clean){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);fhud.clean=true;}return;}
+    const dpr=Math.min(2,window.devicePixelRatio||1),W=cv.clientWidth,H=cv.clientHeight;
+    if(!W||!H)return;
+    if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);}
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);fhud.clean=false;
+    const view=camera.getViewMatrix(true),vp=view.multiply(camera.getProjectionMatrix(true)),port=new BABYLON.Viewport(0,0,W,H);
+    const P=p=>{const v=V3.TransformCoordinates(p,view);if(v.z<0.5)return null;const q=V3.Project(p,BABYLON.Matrix.IdentityReadOnly,vp,port);return{x:q.x,y:q.y,z:v.z};};
+    const focal=H/(2*Math.tan(camera.fov/2));
+    ctx.lineCap="round";ctx.lineJoin="round";
+    ctx.shadowColor="rgba(0,0,0,0.45)";ctx.shadowBlur=3; // legibility over bright sky, not a glow
+    if(shipPhys.camMode===1)drawCockpitHUD(ctx,W,H,P);
+    drawGunHUD(ctx,W,H,P,focal);
+  }
+  function hudText(ctx,txt,x,y,size,color,align="center",weight=500){
+    ctx.font=`${weight} ${size}px 'Barlow Condensed',sans-serif`;ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline="middle";ctx.fillText(txt,x,y);
+  }
+  function drawCockpitHUD(ctx,W,H,P){
+    const cp=camera.position,hf=new V3(aimDir.x,0,aimDir.z);
+    if(hf.lengthSquared()<1e-6)return;
+    hf.normalize();
+    const up=new V3(0,1,0),right=new V3(hf.z,0,-hf.x);
+    const h0=P(cp.add(hf.scale(1000))),h1=P(cp.add(hf.scale(1000)).addInPlace(right.scale(60)));
+    const ang=h0&&h1?Math.atan2(h1.y-h0.y,h1.x-h0.x):0;
+    // Conformal pitch ladder (10° rungs), clipped to the central windscreen
+    const cx=W/2,cy=H*0.44,clipW=W*0.34,clipH=H*0.40;
+    ctx.save();ctx.beginPath();ctx.rect(cx-clipW/2,cy-clipH/2,clipW,clipH);ctx.clip();
+    ctx.lineWidth=1.3;
+    for(let e=-80;e<=80;e+=10){
+      const r=e*Math.PI/180,q=P(cp.add(hf.scale(Math.cos(r)*1000)).addInPlace(up.scale(Math.sin(r)*1000)));
+      if(!q)continue;
+      const dist=Math.hypot(q.x-cx,q.y-cy);if(dist>clipH*0.7)continue;
+      ctx.globalAlpha=clamp(1.25-Math.pow(dist/(clipH*0.5),2),0,1); // rungs fade out toward the edge of the ladder window
+      ctx.save();ctx.translate(q.x,q.y);ctx.rotate(ang);ctx.strokeStyle=HUD_C;
+      if(e===0){
+        ctx.beginPath();ctx.moveTo(-clipW*0.5,0);ctx.lineTo(-44,0);ctx.moveTo(44,0);ctx.lineTo(clipW*0.5,0);ctx.stroke();
+      }else{
+        const half=Math.min(96,W*0.06),gap=30,tick=e>0?6:-6;
+        ctx.setLineDash(e>0?[]:[7,5]);
+        ctx.beginPath();ctx.moveTo(-half,tick);ctx.lineTo(-half,0);ctx.lineTo(-gap,0);ctx.moveTo(gap,0);ctx.lineTo(half,0);ctx.lineTo(half,tick);ctx.stroke();
+        ctx.setLineDash([]);
+        hudText(ctx,String(Math.abs(e)),-half-14,0,12,HUD_C);hudText(ctx,String(Math.abs(e)),half+14,0,12,HUD_C);
+      }
+      ctx.restore();
+    }
+    ctx.globalAlpha=1;ctx.restore();
+    // Flight-path marker: where the ship is actually travelling
+    const v=shipPhys.vel;
+    if(v.length()>4){
+      const q=P(cp.add(v.normalizeToNew().scale(1000)));
+      if(q&&Math.abs(q.x-cx)<clipW*0.6&&Math.abs(q.y-cy)<clipH*0.6){
+        ctx.strokeStyle=HUD_C;ctx.lineWidth=1.5;
+        ctx.beginPath();ctx.arc(q.x,q.y,6,0,Math.PI*2);ctx.moveTo(q.x-6,q.y);ctx.lineTo(q.x-16,q.y);ctx.moveTo(q.x+6,q.y);ctx.lineTo(q.x+16,q.y);ctx.moveTo(q.x,q.y-6);ctx.lineTo(q.x,q.y-12);ctx.stroke();
+      }
+    }
+    // Heading tape
+    const hdg=((Math.atan2(aimDir.x,aimDir.z)*180/Math.PI)%360+360)%360;
+    const ty=H*0.115,tw=Math.min(W*0.32,520),ppd=tw/60;
+    ctx.save();ctx.beginPath();ctx.rect(cx-tw/2,ty-2,tw,34);ctx.clip();
+    ctx.strokeStyle=HUD_C;ctx.lineWidth=1.2;
+    for(let d=Math.ceil((hdg-32)/5)*5;d<=hdg+32;d+=5){
+      const x=cx+(d-hdg)*ppd,dd=((d%360)+360)%360;
+      ctx.globalAlpha=clamp(1.2-Math.abs(x-cx)/(tw*0.5),0,1);
+      const major=dd%10===0;
+      ctx.beginPath();ctx.moveTo(x,ty);ctx.lineTo(x,ty+(major?9:5));ctx.stroke();
+      if(dd%30===0){const lab={0:"N",90:"E",180:"S",270:"W"}[dd]||String(dd/10).padStart(2,"0");hudText(ctx,lab,x,ty+20,13,HUD_C);}
+    }
+    ctx.restore();ctx.globalAlpha=1;
+    ctx.strokeStyle=HUD_C;ctx.lineWidth=1.2;
+    ctx.strokeRect(cx-24,ty-28,48,20);hudText(ctx,String(Math.round(hdg)%360).padStart(3,"0"),cx,ty-18,15,HUD_C,"center",600);
+    ctx.beginPath();ctx.moveTo(cx-5,ty-6);ctx.lineTo(cx,ty-1);ctx.lineTo(cx+5,ty-6);ctx.stroke();
+    // Speed (left) and altitude + vertical speed (right)
+    const spd=shipPhys.vel.length(),alt=Math.max(0,shipRoot.position.y-heightAt(shipRoot.position.x,shipRoot.position.z));
+    const bx=cx-clipW/2-20,ax=cx+clipW/2+20,by=cy;
+    ctx.strokeStyle=HUD_C;ctx.lineWidth=1.2;
+    ctx.strokeRect(bx-66,by-15,66,30);hudText(ctx,"SPD",bx-66,by-26,11,HUD_DIM,"left");
+    hudText(ctx,String(Math.round(spd*14)),bx-8,by+1,19,HUD_C,"right",600);hudText(ctx,"KM/H",bx-66,by+27,10,HUD_DIM,"left");
+    ctx.strokeRect(ax,by-15,66,30);hudText(ctx,"ALT",ax+66,by-26,11,HUD_DIM,"right");
+    hudText(ctx,String(Math.round(alt)),ax+58,by+1,19,HUD_C,"right",600);
+    const vs=shipPhys.vel.y;hudText(ctx,`${vs>=0?"▲":"▼"} ${Math.abs(vs).toFixed(1)} M/S`,ax+66,by+27,10,HUD_DIM,"right");
+  }
+  function drawGunHUD(ctx,W,H,P,focal){
+    const G=SHIP_GUNS,heat=shipPhys.heat/100,over=shipPhys.overheated;
+    const rp=shipPhys.aimPoint?P(shipPhys.aimPoint):null;
+    const rx=rp?rp.x:W/2,ry=rp?rp.y:H/2;
+    // Reticle: four arcs + centre dot (dashed while the guns are at their gimbal limit)
+    const hit=hitFlashT>0;
+    ctx.strokeStyle=over?HUD_CRIT:HUD_C;ctx.lineWidth=1.5;
+    if(shipPhys.gimbaled)ctx.setLineDash([3,4]);
+    for(let k=0;k<4;k++){const a0=k*Math.PI/2+0.32,a1=(k+1)*Math.PI/2-0.32;ctx.beginPath();ctx.arc(rx,ry,13,a0,a1);ctx.stroke();}
+    ctx.setLineDash([]);
+    ctx.fillStyle=over?HUD_CRIT:HUD_C;ctx.beginPath();ctx.arc(rx,ry,1.6,0,Math.PI*2);ctx.fill();
+    // Heat arc: 270° sweep opening downward
+    const a0=Math.PI*0.75,sweep=Math.PI*1.5;
+    ctx.lineWidth=2;ctx.strokeStyle="rgba(226,240,245,0.16)";ctx.beginPath();ctx.arc(rx,ry,21,a0,a0+sweep);ctx.stroke();
+    if(heat>0.005){
+      const blink=over&&Math.sin(time*18)>0;
+      ctx.strokeStyle=over?(blink?HUD_CRIT:"rgba(239,122,95,0.45)"):heat>0.65?HUD_WARN:HUD_C;
+      ctx.beginPath();ctx.arc(rx,ry,21,a0,a0+sweep*heat);ctx.stroke();
+    }
+    if(over)hudText(ctx,"OVERHEAT",rx,ry+36,12,HUD_CRIT,"center",600);
+    // Hit ticks
+    if(hit){
+      ctx.strokeStyle="rgba(255,255,255,0.95)";ctx.lineWidth=2;
+      for(let k=0;k<4;k++){const a=Math.PI/4+k*Math.PI/2;ctx.beginPath();ctx.moveTo(rx+Math.cos(a)*6,ry+Math.sin(a)*6);ctx.lineTo(rx+Math.cos(a)*11,ry+Math.sin(a)*11);ctx.stroke();}
+    }
+    // Target lock brackets + lead pip
+    const m=shipPhys.lock;
+    if(m&&!m.dead){
+      const c=P(monsterCenter(m));
+      if(c){
+        const t=shipPhys.lockT,size=clamp(m.radius*2.4*focal/c.z,26,140)*(1+(1-t)*0.6),h=size/2,l=Math.max(7,size*0.22);
+        ctx.strokeStyle=HUD_CRIT;ctx.lineWidth=1.6;ctx.globalAlpha=0.35+0.65*t;
+        ctx.beginPath();
+        for(const [sx,sy] of [[-1,-1],[1,-1],[1,1],[-1,1]]){ctx.moveTo(c.x+sx*h,c.y+sy*(h-l));ctx.lineTo(c.x+sx*h,c.y+sy*h);ctx.lineTo(c.x+sx*(h-l),c.y+sy*h);}
+        ctx.stroke();ctx.globalAlpha=1;
+        const dist=Math.round(V3.Distance(monsterCenter(m),shipRoot.position));
+        // name + health above the brackets, range below
+        const bw=Math.max(size,64),hp=clamp(m.hp/m.maxHp,0,1);
+        hudText(ctx,m.cfg.name.toUpperCase(),c.x,c.y-h-19,12,HUD_CRIT,"center",600);
+        ctx.fillStyle="rgba(226,240,245,0.18)";ctx.fillRect(c.x-bw/2,c.y-h-9,bw,2);
+        ctx.fillStyle=HUD_CRIT;ctx.fillRect(c.x-bw/2,c.y-h-9,bw*hp,2);
+        hudText(ctx,`${dist} M`,c.x,c.y+h+12,12,HUD_C,"center");
+        const lp=shipPhys.lead?P(shipPhys.lead):null;
+        if(lp){
+          ctx.strokeStyle=HUD_DIM;ctx.lineWidth=1;ctx.setLineDash([3,4]);
+          ctx.beginPath();ctx.moveTo(c.x,c.y);ctx.lineTo(lp.x,lp.y);ctx.stroke();ctx.setLineDash([]);
+          ctx.beginPath();ctx.moveTo(lp.x,lp.y-6);ctx.lineTo(lp.x+6,lp.y);ctx.lineTo(lp.x,lp.y+6);ctx.lineTo(lp.x-6,lp.y);ctx.closePath();
+          if(shipPhys.assist){ctx.fillStyle=HUD_CRIT;ctx.fill();}else{ctx.strokeStyle=HUD_CRIT;ctx.lineWidth=1.5;ctx.stroke();}
+        }
+      }
+    }
+  }
   function openPanel(type, mapTab=null){
     const wrap=$("panelWrap"),modal=$("modalContent");wrap.classList.remove("hidden");
+    unlockPointer(); // free the cursor for the panel (closing it: click the game to re-capture)
     openMapCanvasRef=null;openSystemCanvasRef=null;
     if(type==="map"&&mapTab)activeMapTab=mapTab;
     let html=`<button class="modal-close" id="closeModal">CLOSE ✕</button>`;
@@ -2472,33 +3310,60 @@
        TODO 3  Check monster model facing (cfg.yaw in PLANETS[].monsters) and that
                animation names resolve (findAnim). Fallback blobs show if a GLB fails.
        TODO 4  Balance: damage, O₂/thermal drain (PLANETS[].survival), spawn caps.
-       TODO 5  Update README controls (1-3, R, RMB/T, Z/X/V, U).
+       TODO 5  (done) README controls updated for LMB fire / RMB aim / F board / G collect.
      ====================================================================== */
   const V3=BABYLON.Vector3;
   const planetG=()=>(parseFloat(currentPlanet.gravity)||1)*G0;
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-  // Three futuristic weapons (CC0 Quaternius Sci-Fi Guns models). Projectiles are simulated with
+  // Four futuristic weapons (CC0 Quaternius Sci-Fi Guns models). Projectiles are simulated with
   // planet gravity, drag, terrain bounces with restitution/friction and momentum transfer on hit.
+  // aim: aim-down-sights profile per weapon type (RMB):
+  //   fov       camera field of view when fully aimed (radians; hip view is ~0.8 3rd person / 0.96 1st person)
+  //   spreadMul multiplier on hip-fire spread while aimed
+  //   sens      mouse sensitivity multiplier while aimed (scopes scale with zoom instead)
+  //   move      walk speed multiplier while aimed
+  //   scope     optional { levels:[fov…], labels:[…] }: full-screen scope, mouse wheel cycles zoom
   const WEAPONS=[
     {id:"pulse",name:"VX-9 PULSE RIFLE",short:"PULSE RIFLE",url:GUN_BASE+"AR_1.glb",length:0.8,flip:false,
      mag:30,cellsPerRound:1,fireRate:0.095,auto:true,speed:150,gravityScale:0.12,drag:0,damage:13,impulse:240,spread:0.010,
      size:0.12,life:2.2,recoil:0.012,kick:0.25,reload:1.4,color:"#4ff0ff",
-     fpScale:0.78,fpOffset:{x:0.27,y:-0.20,z:0.82,rx:0,ry:-0.05,rz:0}},
+     fpScale:0.78,fpOffset:{x:0.27,y:-0.20,z:0.82,rx:0,ry:-0.05,rz:0},
+     aim:{fov:0.6,spreadMul:0.35,sens:0.8,move:0.65}},
     {id:"plasma",name:"HX-3 PLASMA LAUNCHER",short:"PLASMA LAUNCHER",url:GUN_BASE+"Grenade_1.glb",length:0.85,flip:false,
      mag:5,cellsPerRound:4,fireRate:0.75,auto:false,speed:30,gravityScale:1,drag:0.12,damage:85,blastRadius:8,impulse:2600,
      bounce:0.42,fuse:2.6,spread:0.004,size:0.3,life:7,recoil:0.05,kick:1.6,reload:2.3,color:"#ff8a2a",
-     fpScale:0.80,fpOffset:{x:0.29,y:-0.21,z:0.82,rx:0.02,ry:-0.06,rz:0}},
+     fpScale:0.80,fpOffset:{x:0.29,y:-0.21,z:0.82,rx:0.02,ry:-0.06,rz:0},
+     aim:{fov:0.68,spreadMul:0.5,sens:0.85,move:0.6}},
     {id:"rail",name:"RL-1 RAIL LANCE",short:"RAIL LANCE",url:GUN_BASE+"Sniper_1.glb",length:1.15,flip:false,
      mag:4,cellsPerRound:6,fireRate:1.05,auto:false,speed:360,gravityScale:1,drag:0,damage:110,impulse:2400,pierce:3,
      spread:0,size:0.09,life:1.4,recoil:0.09,kick:3,reload:2.6,color:"#c27bff",
-     fpScale:0.74,fpOffset:{x:0.26,y:-0.19,z:0.98,rx:0,ry:-0.03,rz:0}}
+     fpScale:0.74,fpOffset:{x:0.26,y:-0.19,z:0.98,rx:0,ry:-0.03,rz:0},
+     aim:{fov:0.5,spreadMul:0,sens:0.65,move:0.55}},
+    // Scoped marksman rifle: inaccurate from the hip, pin-point through the scope (wheel = 3× / 5× / 8×)
+    {id:"longshot",name:"LR-7 LONGSHOT MARKSMAN",short:"LONGSHOT",url:GUN_BASE+"Sniper_2.glb",length:1.25,flip:false,
+     mag:6,cellsPerRound:3,fireRate:0.9,auto:false,speed:420,gravityScale:1,drag:0,damage:95,impulse:1800,
+     spread:0.035,size:0.08,life:2.2,recoil:0.07,kick:1.4,reload:2.2,color:"#ffd65a",
+     fpScale:0.72,fpOffset:{x:0.26,y:-0.19,z:1.0,rx:0,ry:-0.03,rz:0},
+     aim:{fov:0.27,spreadMul:0,sens:1,move:0.5,scope:{levels:[0.27,0.16,0.1],labels:["3×","5×","8×"]}}}
   ];
+  const HIP_FOV_TP=0.8,HIP_FOV_FP=0.96,AIM_RADIUS=3.4,ADS_OFFSET={x:0,y:-0.14,z:0.62};
   const GRIP={x:0,y:0.08,z:0.03,rx:Math.PI/2,ry:0,rz:0}; // gun pose relative to the explorer's right hand (metres / radians)
   const weaponState={index:0,ammo:WEAPONS.map(w=>w.mag),cooldown:0,reloading:0,recoil:0,latched:false,mouseTrigger:false,
-    aimHold:0,mount:null,guns:[],flashT:0,gripScale:1,hudKey:""};
+    aimHold:0,mount:null,guns:[],flashT:0,gripScale:1,hudKey:"",
+    aimHeld:false,aimT:0,scoped:false,zoomIdx:0,rangeT:0};
+  // Aim-down-sights helpers (RMB). aimT eases 0 → 1 while aiming; scoped weapons switch to the scope view near full aim.
+  const curWeapon=()=>WEAPONS[weaponState.index];
+  const canAimNow=()=>weaponState.aimHeld&&!state.flying&&!state.dead&&!state.paused&&weaponState.reloading<=0&&$("panelWrap").classList.contains("hidden");
+  const scopeFov=()=>{const sc=curWeapon().aim?.scope;return sc?sc.levels[weaponState.zoomIdx%sc.levels.length]:HIP_FOV_FP;};
+  function lookSensitivity(){
+    const ws=weaponState,a=curWeapon().aim;
+    if(state.flying||!a)return 1;
+    if(ws.scoped)return scopeFov()/HIP_FOV_FP; // keep the on-screen speed constant at every zoom level
+    return 1+(a.sens-1)*ws.aimT;
+  }
   const playerPhys={vy:0,grounded:true,knock:new V3(),sprinting:false};
   const aimDir=new V3(0,0,1),aimOrigin=new V3();
-  let camShake=0,spawnTimer=14,hudHidden=false,damageFlash=0;
+  let camShake=0,spawnTimer=14,hudHidden=false,damageFlash=0,hitFlashT=0;
   const projectiles=[],fxItems=[],pickups=[],monsters=[];
   const projBase={};let debrisBase=null,sparkBase=null,pickupMats=null,hbMats=null;
 
@@ -2595,7 +3460,7 @@
   }
   function selectWeapon(i){
     const ws=weaponState;if(i===ws.index||!WEAPONS[i])return;
-    ws.index=i;ws.reloading=0;ws.cooldown=0.25;
+    ws.index=i;ws.reloading=0;ws.cooldown=0.25;ws.aimT=0;
     ws.guns.forEach((g,k)=>{g.root.setEnabled(k===i);if(g.fpRoot)g.fpRoot.setEnabled(k===i);});
     toast(`${WEAPONS[i].name} EQUIPPED`);
   }
@@ -2619,7 +3484,7 @@
       if(t<0||t>best)continue;
       if(oc.subtract(d.scale(t)).length()<m.radius*1.1)best=t;
     }
-    for(let t=camState.fpMode?1.2:camState.radius;t<best;t+=2){
+    for(let t=camState.fpMode||weaponState.scoped?1.2:(camState.effRadius??camState.radius);t<best;t+=2){
       const p=o.add(d.scale(t));
       if(p.y<heightAt(p.x,p.z)){
         let lo=t-2,hi=t;
@@ -2637,7 +3502,9 @@
     const yaw=camState.yaw;playerRoot.rotation.y=yaw;
     const g=ws.guns[ws.index];
     let origin;
-    if(camState.fpMode&&g.fpMuzzle){
+    if(ws.scoped){
+      origin=aimOrigin.add(aimDir.scale(0.8)); // fired from the scope's line of sight
+    }else if(camState.fpMode&&g.fpMuzzle){
       origin=g.fpMuzzle.getAbsolutePosition().clone();
     }else{
       const shoulder=new V3(playerRoot.position.x+Math.cos(yaw)*0.35+Math.sin(yaw)*0.6,playerRoot.position.y+1.45,playerRoot.position.z-Math.sin(yaw)*0.35+Math.cos(yaw)*0.6);
@@ -2648,7 +3515,8 @@
     if(dir.lengthSquared()<1)dir=aimDir.clone();
     dir.normalize();
     if(V3.Dot(dir,aimDir)<0.3)dir=aimDir.clone();
-    if(w.spread){dir.x+=(Math.random()-.5)*2*w.spread;dir.y+=(Math.random()-.5)*2*w.spread;dir.z+=(Math.random()-.5)*2*w.spread;dir.normalize();}
+    const spread=w.spread*(1+((w.aim?.spreadMul??1)-1)*ws.aimT);
+    if(spread>0){dir.x+=(Math.random()-.5)*2*spread;dir.y+=(Math.random()-.5)*2*spread;dir.z+=(Math.random()-.5)*2*spread;dir.normalize();}
     spawnProjectile(w,origin,dir.scale(w.speed));
     ws.recoil=Math.min(0.25,ws.recoil+w.recoil);
     fpSway.kick=Math.min(1.5,fpSway.kick+0.55+w.kick*0.22);
@@ -2665,11 +3533,41 @@
     ws.aimHold=Math.max(0,ws.aimHold-dt);
     if(ws.reloading>0){ws.reloading-=dt;if(ws.reloading<=0)finishReload();}
     if(ws.flashT>0){ws.flashT-=dt;if(ws.flashT<=0)ws.guns.forEach(g=>{g.flash.setEnabled(false);if(g.fpFlash)g.fpFlash.setEnabled(false);});}
-    const canFire=!state.flying&&!state.dead&&$("panelWrap").classList.contains("hidden");
+    // Aim down sights (RMB): ease in ~0.15 s, out ~0.1 s
+    const aiming=canAimNow();
+    ws.aimT=clamp(ws.aimT+(aiming?dt/0.15:-dt/0.1),0,1);
+    if(aiming)ws.aimHold=Math.max(ws.aimHold,0.3); // keep the explorer facing the crosshair
+    const scoped=!!w.aim?.scope&&aiming&&ws.aimT>0.85;
+    if(scoped!==ws.scoped)setScoped(scoped);
+    if(ws.scoped){
+      ws.rangeT-=dt;
+      if(ws.rangeT<=0){ws.rangeT=0.1;$("scopeRange").textContent=`RNG ${Math.round(V3.Distance(aimOrigin,computeAimPoint()))} M`;}
+    }
+    const panelClosed=$("panelWrap").classList.contains("hidden");
+    // Ship: hold LMB (or T) for the twin plasma cannons (their own 0.2 s cooldown paces the fire)
+    if(state.flying&&panelClosed&&(ws.mouseTrigger||keys.KeyT))firePlasmaCannons();
+    const canFire=!state.flying&&!state.dead&&panelClosed;
     const trigger=canFire&&(ws.mouseTrigger||keys.KeyT);
     if(trigger){if(w.auto||!ws.latched)tryFire();ws.latched=true;ws.aimHold=Math.max(ws.aimHold,0.3);}
     else ws.latched=false;
     updateWeaponHUD();
+  }
+  function setScoped(on){
+    const ws=weaponState;ws.scoped=on;ws.rangeT=0;
+    $("game-shell").classList.toggle("scoped",on);
+    // In the scope the camera sits at the eye: hide the explorer's body and the 1st-person viewmodel
+    setPlayerBodyVisible(!on&&!camState.fpMode);
+    if(on)updateScopeLabel();
+  }
+  function updateScopeLabel(){
+    const sc=curWeapon().aim?.scope;if(!sc)return;
+    $("scopeZoom").textContent=`${sc.labels[weaponState.zoomIdx%sc.levels.length]} · SCROLL TO ZOOM`;
+  }
+  function cycleScopeZoom(dir){
+    const sc=curWeapon().aim?.scope;if(!sc)return;
+    const n=sc.levels.length;
+    weaponState.zoomIdx=clamp(weaponState.zoomIdx+dir,0,n-1);
+    updateScopeLabel();
   }
   function updateWeaponHUD(){
     const ws=weaponState,w=WEAPONS[ws.index],ammo=ws.ammo[ws.index],cells=state.inventory["Energy Cells"];
@@ -2764,11 +3662,16 @@
       }
     }
   }
+  // One shared unlit material per FX colour; bursts fade per mesh (visibility), so rapid fire allocates no materials.
+  const fxMats=new Map();
+  function fxMat(color){
+    let m=fxMats.get(color);
+    if(!m||m.getScene()!==scene||!scene.materials.includes(m)){m=new BABYLON.StandardMaterial("fx-"+color,scene);m.emissiveColor=BABYLON.Color3.FromHexString(color);m.disableLighting=true;fxMats.set(color,m);}
+    return m;
+  }
   function spawnSpark(pos,color,size=0.6){
-    const m=sparkBase.clone("spark");m.isVisible=true;m.position.copyFrom(pos);
-    const mt=new BABYLON.StandardMaterial("spark-mat",scene);
-    mt.emissiveColor=BABYLON.Color3.FromHexString(color);mt.disableLighting=true;m.material=mt;
-    fxItems.push({type:"burst",mesh:m,mat:mt,t:0,dur:0.18,from:size*0.3,to:size,alpha:0.9});
+    const m=sparkBase.clone("spark");m.isVisible=true;m.position.copyFrom(pos);m.material=fxMat(color);
+    fxItems.push({type:"burst",mesh:m,t:0,dur:0.18,from:size*0.3,to:size,alpha:0.9});
   }
   function explode(pos,w){
     const R=w.blastRadius;
@@ -2807,9 +3710,8 @@
       .forEach(r=>mineDeposit(r,"DEPOSIT FRACTURED BY BLAST — +3 FERRITE"));
   }
   function spawnDust(pos,color){
-    const m=sparkBase.clone("dust");m.isVisible=true;m.position.copyFrom(pos);
-    const mt=new BABYLON.StandardMaterial("dust-mat",scene);mt.emissiveColor=BABYLON.Color3.FromHexString(color||currentPlanet.rock);mt.disableLighting=true;m.material=mt;
-    fxItems.push({type:"burst",mesh:m,mat:mt,t:0,dur:0.7,from:0.6,to:3.2,alpha:0.45});
+    const m=sparkBase.clone("dust");m.isVisible=true;m.position.copyFrom(pos);m.material=fxMat(color||currentPlanet.rock);
+    fxItems.push({type:"burst",mesh:m,t:0,dur:0.7,from:0.6,to:3.2,alpha:0.45});
   }
   function updateFX(dt){
     const g=planetG();
@@ -2818,7 +3720,7 @@
       if(f.type==="burst"){
         f.t+=dt;const k=Math.min(1,f.t/f.dur);
         f.mesh.scaling.setAll(f.from+(f.to-f.from)*(1-(1-k)*(1-k)));
-        f.mat.alpha=f.alpha*(1-k);dead=k>=1;
+        const a=f.alpha*(1-k);if(f.mat)f.mat.alpha=a;else f.mesh.visibility=a;dead=k>=1;
       }else if(f.type==="debris"){
         f.vel.y-=g*dt;f.mesh.position.addInPlace(f.vel.scale(dt));
         f.mesh.rotation.addInPlace(f.spin.scale(dt));
@@ -3154,7 +4056,7 @@
     if(state.health<=0)die(source);
   }
   function die(cause){
-    state.dead=true;state.deathTimer=5;weaponState.mouseTrigger=false;
+    state.dead=true;state.deathTimer=5;weaponState.mouseTrigger=false;weaponState.aimHeld=false;
     $("deathCause").textContent=cause||"SUIT FAILURE";
     $("deathScreen").classList.remove("hidden");
     setPlayerAnim("idle",true);
@@ -3241,6 +4143,7 @@
     $("damageFlash").style.opacity=Math.min(0.85,Math.max(damageFlash,lowHp)).toFixed(3);
   }
   function hitMarker(){
+    hitFlashT=0.16; // flight reticle hit tick
     const c=document.querySelector(".crosshair");if(!c)return;
     c.classList.add("hit");clearTimeout(hitMarker.t);hitMarker.t=setTimeout(()=>c.classList.remove("hit"),120);
   }
@@ -3249,10 +4152,8 @@
     $("game-shell").classList.toggle("hud-hidden",hudHidden);
     toast(hudHidden?"HUD HIDDEN — PRESS U TO RESTORE":"HUD RESTORED");
   }
-  // Combat input: hold right mouse button (or T) to fire
-  canvas.addEventListener("pointerdown",e=>{if(e.button===2&&!state.paused)weaponState.mouseTrigger=true;});
-  window.addEventListener("pointerup",e=>{if(e.button===2)weaponState.mouseTrigger=false;});
-  window.addEventListener("blur",()=>{weaponState.mouseTrigger=false;Object.keys(keys).forEach(k=>keys[k]=false);});
+  // Combat input: LMB (or T) fires, RMB aims — see the pointer-lock handlers near updateFPWeaponView
+  window.addEventListener("blur",()=>{weaponState.mouseTrigger=false;weaponState.aimHeld=false;Object.keys(keys).forEach(k=>keys[k]=false);});
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
   window.addEventListener("keydown",e=>{
     if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;
@@ -3262,6 +4163,7 @@
     if(e.code==="Digit1")selectWeapon(0);
     if(e.code==="Digit2")selectWeapon(1);
     if(e.code==="Digit3")selectWeapon(2);
+    if(e.code==="Digit4")selectWeapon(3);
     if(e.code==="KeyR")startReload();
     if(e.code==="KeyZ")useItem("Med Injector");
     if(e.code==="KeyX")useItem("O₂ Canister");
@@ -3269,8 +4171,10 @@
   });
   if(location.search.includes("debug"))window.__echo={state,weaponState,GRIP,applyGrip,monsters,spawnMonster,PLANETS,
     get currentPlanet(){return currentPlanet;},get playerRoot(){return playerRoot;},get shipRoot(){return shipRoot;},camState,keys,
-    loadPlanet,selectWeapon,heightAt,explode,WEAPONS,get scene(){return scene;}};
+    loadPlanet,selectWeapon,heightAt,explode,WEAPONS,shipPhys,SHIP_GUNS,plasmaBolts,get scene(){return scene;},
+    get propModels(){return propModels;},get coverModels(){return coverModels;},get flora(){return flora;},regionAt,regionWeights,get engine(){return engine;}};
 
+  $("game-shell").classList.add("mouse-free"); // until the first click captures the mouse
   makeScene();
   updateObjective();
   engine.runRenderLoop(()=>{if(scene)scene.render();});

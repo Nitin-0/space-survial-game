@@ -59,6 +59,7 @@
         <h2 id="planetName">LYSARA-4</h2>
         <div class="planet-type" id="planetType">TEMPERATE • FUNGAL HIGHLANDS</div>
         <div class="planet-stats"><div><small>GRAVITY</small><b id="planetGravity">0.82 G</b></div><div><small>ATMOSPHERE</small><b id="planetAtmo">O₂ / N₂</b></div><div><small>WEATHER</small><b class="weather" id="planetWeather">CLEAR</b></div></div>
+        <div class="coords"><span>REGION</span><b id="regionName">LANDING ZONE</b></div>
         <div class="coords"><span>POSITION</span><b id="coords">X +012.4 / Z -008.1</b></div>
         <button class="warp-mini-btn" id="openMapBtn">◎ SWITCH PLANET</button>
       </div>
@@ -71,214 +72,74 @@
       </div>
     </section>
 
-    <div class="flight-prompt" id="flightPrompt"><kbd>G</kbd> BOARD RANGER SURVEYOR</div>
+    <div class="flight-prompt" id="flightPrompt"><kbd>F</kbd> BOARD RANGER SURVEYOR</div>
     <div id="planetBeacons" class="planet-beacons"></div>
     <div id="warpFlash" class="warp-flash"></div>
 
-    <!-- Full Interior Cockpit Camera Overlay (V -> COCKPIT) -->
+    <!-- Cockpit view (V -> COCKPIT): slim graphite canopy, projected HUD (drawn on #flightHudCanvas), frosted-glass dashboard -->
     <div class="cockpit-overlay" id="cockpitOverlay" aria-hidden="true">
-      <div class="cockpit-glass"></div>
-
-      <!-- 2 Overhead Instrument Pods (Attitude / Horizon + Power / Fuel) -->
-      <div class="cp-overhead">
-        <div class="cp-pod">
-          <div class="cp-pod-title">ATTITUDE / HORIZON</div>
-          <div class="cp-pod-body cp-ah-body">
-            <div class="cp-ah-side"><small>PITCH</small><b id="cpPitchDeg">0°</b></div>
-            <div class="cp-ah-ball">
-              <div class="cp-ah-world" id="cpHorizon">
-                <div class="cp-ah-sky"></div>
-                <div class="cp-ah-line"></div>
-                <div class="cp-ah-gnd"></div>
-              </div>
-              <div class="cp-ah-wings"></div>
-            </div>
-            <div class="cp-ah-side"><small>ROLL</small><b id="cpRollDeg">0°</b></div>
-          </div>
-        </div>
-
-        <div class="cockpit-compass" id="cockpitCompass"><span id="cpCompassTape">N · · NE · · E · · SE · · S</span><i class="cp-caret">▲</i></div>
-
-        <div class="cp-pod">
-          <div class="cp-pod-title">PWR DIST / FUEL</div>
-          <div class="cp-pod-body cp-pwr-body">
-            <div class="cp-seg-row"><span>REAC</span><div class="cp-seg-bar"><i id="cpPwrReac" style="width:92%"></i></div></div>
-            <div class="cp-seg-row"><span>THR</span><div class="cp-seg-bar"><i id="cpPwrThr" style="width:65%"></i></div></div>
-            <div class="cp-seg-row"><span>SYS</span><div class="cp-seg-bar"><i id="cpPwrSys" style="width:82%"></i></div></div>
-            <div class="cp-seg-row"><span>SHD</span><div class="cp-seg-bar"><i id="cpPwrShd" style="width:100%"></i></div></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="cockpit-reticle"><span></span><i></i></div>
-
-      <!-- Industrial Matte Canopy Frame, Skylight Cutouts & Thin Amber Trim -->
-      <svg class="cockpit-frame" viewBox="0 0 1600 900" preserveAspectRatio="none">
+      <svg class="ck-frame" viewBox="0 0 1600 900" preserveAspectRatio="none">
         <defs>
-          <linearGradient id="cpMetal" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#2c3236"/>
-            <stop offset="48%" stop-color="#1e2326"/>
-            <stop offset="100%" stop-color="#111517"/>
+          <linearGradient id="ckMetal" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#1b2024"/>
+            <stop offset="100%" stop-color="#0b0e11"/>
           </linearGradient>
-          <linearGradient id="cpPillar" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#2b3135"/>
-            <stop offset="50%" stop-color="#191e21"/>
-            <stop offset="100%" stop-color="#111417"/>
+          <linearGradient id="ckPillar" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#0c0f12"/>
+            <stop offset="55%" stop-color="#1c2226"/>
+            <stop offset="100%" stop-color="#101418"/>
           </linearGradient>
         </defs>
-        <!-- Top canopy brow with recessed skylight cutouts -->
-        <path d="M0,0 L1600,0 L1600,82 L1340,74 L1170,66 L430,66 L260,74 L0,82 Z" fill="url(#cpMetal)" stroke="#3e474d" stroke-width="2"/>
-        <polygon points="155,0 380,0 362,38 175,38" fill="rgba(165,205,220,0.16)" stroke="#3a4348" stroke-width="2"/>
-        <polygon points="1220,0 1445,0 1425,38 1238,38" fill="rgba(165,205,220,0.16)" stroke="#3a4348" stroke-width="2"/>
-        <!-- Heavy angled left & right A-pillars -->
-        <polygon points="0,74 175,66 378,465 308,496 92,86 0,86" fill="url(#cpPillar)" stroke="#444e54" stroke-width="2"/>
-        <polygon points="1600,74 1425,66 1222,465 1292,496 1508,86 1600,86" fill="url(#cpPillar)" stroke="#444e54" stroke-width="2"/>
-        <!-- Outer vertical side frames -->
-        <polygon points="0,0 56,0 44,540 0,540" fill="#181d20" stroke="#333c41" stroke-width="1.5"/>
-        <polygon points="1600,0 1544,0 1556,540 1600,540" fill="#181d20" stroke="#333c41" stroke-width="1.5"/>
-        <!-- Subdued thin warm amber A-pillar & sill trim -->
-        <line x1="158" y1="100" x2="292" y2="335" stroke="#d98e3b" stroke-width="2.5" stroke-linecap="round" opacity="0.72"/>
-        <line x1="1442" y1="100" x2="1308" y2="335" stroke="#d98e3b" stroke-width="2.5" stroke-linecap="round" opacity="0.72"/>
-        <line x1="286" y1="458" x2="386" y2="440" stroke="#d98e3b" stroke-width="3" opacity="0.75"/>
-        <line x1="1314" y1="458" x2="1214" y2="440" stroke="#d98e3b" stroke-width="3" opacity="0.75"/>
-        <!-- Heavy matte dashboard shroud & lower console deck -->
-        <path d="M0,552 L285,462 L465,436 L1135,436 L1315,462 L1600,552 L1600,900 L0,900 Z" fill="url(#cpMetal)" stroke="#3f484e" stroke-width="2"/>
-        <path d="M40,572 L300,484 L478,458 L1122,458 L1300,484 L1560,572" fill="none" stroke="#4f5960" stroke-width="1.5" opacity="0.55"/>
-        <!-- Deep recessed steering well -->
-        <path d="M510,695 L1090,695 L1125,900 L475,900 Z" fill="#0d1012" stroke="#2c3338" stroke-width="2"/>
-        <path d="M0,692 L510,695 M1090,695 L1600,692" fill="none" stroke="#0c0f11" stroke-width="4"/>
+        <!-- canopy brow -->
+        <path d="M0,0 H1600 V58 C1260,26 340,26 0,58 Z" fill="url(#ckMetal)"/>
+        <path d="M0,58 C340,26 1260,26 1600,58" fill="none" stroke="rgba(255,255,255,.09)" stroke-width="1.5"/>
+        <!-- slim curved A-pillars -->
+        <path d="M206,40 C168,250 112,452 34,668 L84,676 C150,468 208,262 244,38 Z" fill="url(#ckPillar)"/>
+        <path d="M244,38 C208,262 150,468 84,676" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="1.2"/>
+        <path d="M1394,40 C1432,250 1488,452 1566,668 L1516,676 C1450,468 1392,262 1356,38 Z" fill="url(#ckPillar)"/>
+        <path d="M1356,38 C1392,262 1450,468 1516,676" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="1.2"/>
+        <!-- side sills -->
+        <path d="M0,40 L34,668 L0,700 Z" fill="#0a0d10"/>
+        <path d="M1600,40 L1566,668 L1600,700 Z" fill="#0a0d10"/>
+        <!-- dashboard shroud -->
+        <path d="M0,700 C360,646 1240,646 1600,700 V900 H0 Z" fill="url(#ckMetal)"/>
+        <path d="M0,700 C360,646 1240,646 1600,700" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="1.5"/>
       </svg>
+      <div class="ck-glass"></div>
 
-      <!-- Live animated 5-screen industrial dashboard & tactile lower deck -->
-      <div class="cp-rig" id="cpRig">
-        <div class="cp-screens">
-          <!-- Screen 1: Systems -->
-          <div class="cp-mfd cp-mfd-sys">
-            <div class="cp-mfd-title">SYSTEMS</div>
-            <div class="cp-bar-row"><span>SHIELDS</span><div class="cp-seg-bar"><i id="cpShieldBar" style="width:100%"></i></div></div>
-            <div class="cp-bar-row"><span>LIFE SUP</span><div class="cp-seg-bar"><i id="cpLifeBar" style="width:100%"></i></div></div>
-            <div class="cp-bar-row"><span>ENGINES</span><div class="cp-seg-bar"><i id="cpEngineBar" style="width:92%"></i></div></div>
+      <div class="ck-dash" id="ckDash">
+        <section class="ck-pane ck-left">
+          <header><span>FLIGHT SYSTEMS</span><b id="ckMode">STAB</b></header>
+          <div class="ck-row"><span>SHIELD</span><div class="ck-bar"><i id="ckShield"></i></div><b id="ckShieldV">100</b></div>
+          <div class="ck-row"><span>LIFE SUP</span><div class="ck-bar"><i id="ckLife"></i></div><b id="ckLifeV">100</b></div>
+          <div class="ck-row"><span>BOOST</span><div class="ck-bar"><i id="ckBoost"></i></div><b id="ckBoostV">100</b></div>
+          <div class="ck-row"><span>THRUST</span><div class="ck-bar"><i id="ckThrust"></i></div><b id="ckThrustV">0</b></div>
+          <div class="ck-chips">
+            <button type="button" class="ck-chip" id="cpBtnGear" title="Landing gear (B)">GEAR</button>
+            <button type="button" class="ck-chip" id="cpBtnStab" title="Auto-level stabilizer (L)">STAB</button>
+            <button type="button" class="ck-chip" id="cpBtnLand" title="Auto-land / abort (F)">LAND</button>
           </div>
+        </section>
 
-          <!-- Screen 2: Velocity & Altitude + Wireframe -->
-          <div class="cp-mfd cp-mfd-vel">
-            <div class="cp-vel-left">
-              <div class="cp-mfd-label">VELOCITY</div>
-              <div class="cp-mfd-big" id="cpVel">0 KM/H</div>
-              <div class="cp-mfd-label" style="margin-top:8px">ALTITUDE</div>
-              <div class="cp-mfd-big" id="cpAlt">0 M</div>
-            </div>
-            <svg class="cp-ship-wire" viewBox="0 0 60 90">
-              <path d="M30,6 L38,24 L42,46 L54,60 L54,70 L40,65 L38,78 L30,84 L22,78 L20,65 L6,70 L6,60 L18,46 L22,24 Z" fill="rgba(210,220,218,0.06)" stroke="#cad4d1" stroke-width="1.6"/>
-              <path d="M30,14 L30,76 M22,42 L38,42 M20,60 L40,60" stroke="#99a6a3" stroke-width="1" opacity="0.7"/>
-              <circle cx="30" cy="28" r="3.5" fill="#d9934c" opacity="0.9"/>
-            </svg>
-          </div>
+        <section class="ck-pane ck-center">
+          <canvas id="cockpitRadar" width="300" height="300"></canvas>
+          <div class="ck-radar-meta"><span>RADAR · 520 M</span><b id="ckPlanet">LYSARA-4</b></div>
+        </section>
 
-          <!-- Screen 3: Center Live Radar -->
-          <div class="cp-mfd cp-mfd-radar">
-            <span class="cp-radar-n">N</span>
-            <canvas id="cockpitRadar" width="240" height="128"></canvas>
+        <section class="ck-pane ck-right">
+          <header><span>TWIN PLASMA</span><b id="ckGunState">READY</b></header>
+          <div class="ck-row"><span>HEAT</span><div class="ck-bar"><i id="ckHeat"></i></div><b id="ckHeatV">0</b></div>
+          <div class="ck-kv"><small>LOCK</small><b id="ckLock">NO TARGET</b><span id="ckLockDist"></span></div>
+          <div class="ck-kv"><small>NAV</small><b id="cpTarget">—</b><span id="cpDist"></span></div>
+          <div class="ck-chips">
+            <button type="button" class="ck-chip" id="cpBtnMap" title="Maps (M)">MAP</button>
+            <button type="button" class="ck-chip" id="cpBtnCam" title="Camera (V)">CAM</button>
           </div>
-
-          <!-- Screen 4: Heading, Boost & V/S -->
-          <div class="cp-mfd cp-mfd-hdg">
-            <div class="cp-hdg-main">
-              <div class="cp-mfd-label">HEADING</div>
-              <div class="cp-mfd-big" id="cpHdg">HDG 180°</div>
-              <div class="cp-mfd-label" style="margin-top:10px">BOOST <span id="cpBoostPct">100%</span></div>
-              <div class="cp-seg-bar"><i id="cpBoostBar" style="width:100%"></i></div>
-            </div>
-            <div class="cp-vs-col">
-              <div class="cp-vs-track"><i id="cpVSNeedle" style="bottom:50%"></i></div>
-              <small id="cpVS">0.0</small>
-            </div>
-          </div>
-
-          <!-- Screen 5: Navigation / GPS -->
-          <div class="cp-mfd cp-mfd-nav">
-            <div class="cp-mfd-title">NAVIGATION</div>
-            <div class="cp-nav-body">
-              <div class="cp-nav-icon">◈</div>
-              <div>
-                <small>CURRENT TARGET</small>
-                <b id="cpTarget">GLACIES-2</b>
-                <span id="cpDist">59.1 KM</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Lower Deck: Mini Sub-Screens, Tactile Buttons, Yoke, Twin Throttle Quadrant -->
-        <div class="cp-deck">
-          <div class="cp-console cp-console-left">
-            <div class="cp-subscreen">
-              <div class="cp-sub-title">THERMAL / O₂ / HULL</div>
-              <div class="cp-sub-vals"><span>O₂ <b id="cpSubO2">100</b></span><span>TH <b id="cpSubTh">100</b></span><span>HP <b id="cpSubHp">100</b></span></div>
-            </div>
-            <div class="cp-btn-bank">
-              <div class="cp-dial" title="Auto-level stabilizer (L)"><i></i></div>
-              <div class="cp-btns">
-                <button type="button" class="cp-btn active" id="cpBtnGear" title="Toggle Landing Gear (B)">GEAR</button>
-                <button type="button" class="cp-btn active" id="cpBtnStab" title="Toggle Auto-Level (L)">STAB</button>
-                <button type="button" class="cp-btn warn" id="cpBtnLand" title="Auto-Land / Abort (G)">LAND</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Articulated Industrial Flight Yoke / Steering Wheel -->
-          <div class="cp-yoke-wrap">
-            <div class="cp-yoke-col"></div>
-            <div class="cp-yoke" id="cpYoke">
-              <svg viewBox="0 0 380 210">
-                <defs>
-                  <linearGradient id="ykGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#3a4146"/>
-                    <stop offset="50%" stop-color="#22272a"/>
-                    <stop offset="100%" stop-color="#111416"/>
-                  </linearGradient>
-                </defs>
-                <!-- Left & Right matte contoured grips -->
-                <path d="M52,32 C26,38 22,88 38,142 C50,178 96,192 146,184 L152,140 L108,136 C88,132 76,108 74,76 C72,50 86,44 102,44 L112,26 C88,22 68,26 52,32 Z" fill="url(#ykGrad)" stroke="#50585e" stroke-width="2"/>
-                <path d="M328,32 C354,38 358,88 342,142 C330,178 284,192 234,184 L228,140 L272,136 C292,132 304,108 306,76 C308,50 294,44 278,44 L268,26 C292,22 312,26 328,32 Z" fill="url(#ykGrad)" stroke="#50585e" stroke-width="2"/>
-                <!-- Center bridge & machined hub -->
-                <path d="M102,118 L278,118 L266,182 L114,182 Z" fill="url(#ykGrad)" stroke="#485056" stroke-width="2"/>
-                <circle cx="190" cy="126" r="56" fill="#171b1e" stroke="#485157" stroke-width="4"/>
-                <circle cx="190" cy="126" r="40" fill="#0d1113" stroke="#d9934c" stroke-width="3.2"/>
-                <circle cx="190" cy="126" r="28" fill="rgba(217,147,76,0.08)" stroke="#687278" stroke-width="1.4"/>
-                <!-- Crisp ivory triangle emblem -->
-                <polygon points="190,109 206,136 174,136" fill="none" stroke="#e4ebe8" stroke-width="3" stroke-linejoin="round"/>
-                <!-- Tactile grip thumb switches -->
-                <rect x="64" y="42" width="22" height="12" rx="3" fill="#4fb4c9" opacity="0.9"/>
-                <rect x="294" y="42" width="22" height="12" rx="3" fill="#d97b38" opacity="0.9"/>
-                <rect x="112" y="138" width="18" height="7" rx="2" fill="#d9934c" opacity="0.7"/>
-                <rect x="250" y="138" width="18" height="7" rx="2" fill="#d9934c" opacity="0.7"/>
-              </svg>
-            </div>
-          </div>
-
-          <!-- Right Sub-Screen, Tactile Buttons & Twin Throttle Quadrant -->
-          <div class="cp-console cp-console-right">
-            <div class="cp-subscreen">
-              <div class="cp-sub-title">CELLS / GEAR / MODE</div>
-              <div class="cp-sub-vals"><span id="cpSubGear">GEAR</span><span id="cpSubMode">STAB</span><span id="cpSubPlanet">LYSARA-4</span></div>
-            </div>
-            <div class="cp-btn-bank">
-              <div class="cp-btns">
-                <button type="button" class="cp-btn fire" id="cpBtnFire" title="Fire Plasma Cannons (F)">FIRE</button>
-                <button type="button" class="cp-btn" id="cpBtnMap" title="Open Maps (M)">MAP</button>
-                <button type="button" class="cp-btn" id="cpBtnCam" title="Switch Camera (V)">CAM</button>
-              </div>
-              <div class="cp-throttle-box" title="Twin Throttle (W / S / Shift / X)">
-                <div class="cp-throttle-slot"></div>
-                <div class="cp-throttle-slot"></div>
-                <div class="cp-throttle-handle" id="cpThrottle"></div>
-              </div>
-            </div>
-          </div>
-        </div>
+        </section>
       </div>
     </div>
+    <!-- Flight HUD layer (all ship cameras): gun reticle, heat arc, target lock, lead pip; cockpit adds ladder / tapes -->
+    <canvas class="flight-hud-canvas" id="flightHudCanvas"></canvas>
     <div class="flight-hud" id="flightHud">
       <div class="flight-stats-row">
         <div class="flight-readout"><small>VELOCITY</small><b id="flightSpeed">0 KM/H</b></div>
@@ -288,12 +149,18 @@
         <div class="flight-readout"><small>BOOST</small><div class="flight-meter"><i id="boostBar"></i></div></div>
         <div class="flight-readout"><small>SYSTEMS</small><b id="flightMode">STAB · CHASE · GEAR</b></div>
       </div>
-      <div class="flight-controls">W/S THRUST · SHIFT BOOST · X BRAKE · A/D YAW · ↑/↓ PITCH · Q/E ROLL · SPACE/CTRL VTOL · B GEAR · F FIRE · V CAM · L STAB · H WARP · G LAND</div>
+      <div class="flight-controls">W/S THRUST · SHIFT BOOST · X BRAKE · A/D YAW · ↑/↓ PITCH · Q/E ROLL · SPACE/CTRL VTOL · B GEAR · LMB FIRE (LOCK + LEAD) · V CAM · L STAB · H WARP · F LAND</div>
     </div>
     <div class="crosshair"><span></span><i></i></div>
-    <div class="bottom-left"><span class="key-hint"><kbd>W A S D</kbd> MOVE</span><span class="key-hint"><kbd>SHIFT</kbd> SPRINT</span><span class="key-hint"><kbd>SPACE</kbd> JUMP</span><span class="key-hint"><kbd>Q</kbd> 1ST / 3RD VIEW</span><span class="key-hint"><kbd>Z X V</kbd> MED / O₂ / THERMAL</span><span class="key-hint"><kbd>U</kbd> HIDE HUD</span></div>
-    <div class="bottom-center"><div class="interaction" id="interaction"> <kbd>F</kbd> <span>COLLECT RESOURCE</span></div><div class="interaction secondary" id="scanInteraction"><kbd>E</kbd><span>SCAN TARGET</span></div></div>
-    <div class="bottom-right"><div class="weapon-slots"><b class="active">1</b><b>2</b><b>3</b></div><div class="tool-label">WEAPON <b id="weaponName">PULSE RIFLE</b></div><div class="ammo-readout"><b id="ammoMag">30 / 30</b> <span id="ammoReserve">90 CELLS</span></div><div class="tool-charge"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="weapon-note">FIRE <kbd>RMB</kbd>/<kbd>T</kbd> · RELOAD <kbd>R</kbd> · <kbd>1-3</kbd> SWITCH</div></div>
+    <!-- Scope view (LONGSHOT, hold RMB): black mask outside the lens, mil-dot reticle, zoom + range readouts -->
+    <div class="scope-overlay" id="scopeOverlay" aria-hidden="true">
+      <div class="scope-lens"><span class="scope-h"></span><span class="scope-v"></span><i class="scope-dot"></i></div>
+      <div class="scope-readout"><b id="scopeZoom">3× · SCROLL TO ZOOM</b><span id="scopeRange">RNG — M</span></div>
+    </div>
+    <div class="lock-hint" id="lockHint">CLICK TO CAPTURE MOUSE · ESC TO RELEASE</div>
+    <div class="bottom-left"><span class="key-hint"><kbd>W A S D</kbd> MOVE</span><span class="key-hint"><kbd>LMB</kbd> FIRE</span><span class="key-hint"><kbd>RMB</kbd> AIM</span><span class="key-hint"><kbd>SHIFT</kbd> SPRINT</span><span class="key-hint"><kbd>SPACE</kbd> JUMP</span><span class="key-hint"><kbd>Q</kbd> 1ST / 3RD VIEW</span><span class="key-hint"><kbd>Z X V</kbd> MED / O₂ / THERMAL</span><span class="key-hint"><kbd>U</kbd> HIDE HUD</span></div>
+    <div class="bottom-center"><div class="interaction" id="interaction"> <kbd>G</kbd> <span>COLLECT RESOURCE</span></div><div class="interaction secondary" id="scanInteraction"><kbd>E</kbd><span>SCAN TARGET</span></div></div>
+    <div class="bottom-right"><div class="weapon-slots"><b class="active">1</b><b>2</b><b>3</b><b>4</b></div><div class="tool-label">WEAPON <b id="weaponName">PULSE RIFLE</b></div><div class="ammo-readout"><b id="ammoMag">30 / 30</b> <span id="ammoReserve">90 CELLS</span></div><div class="tool-charge"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="weapon-note">FIRE <kbd>LMB</kbd>/<kbd>T</kbd> · AIM <kbd>RMB</kbd> · RELOAD <kbd>R</kbd> · <kbd>1-4</kbd> SWITCH</div></div>
 
     <nav class="quick-nav">
       <button data-panel="inventory"><b>▤</b><span>INVENTORY</span><kbd>I</kbd></button>

@@ -88,93 +88,79 @@
 .log-bio>div{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:1px solid rgba(182,221,211,.1);text-align:center}
 .log-bio b{font-size:9px;font-weight:500}.log-bio small{font-size:8px;color:var(--muted)}
 
-/* ---- Industrial NASA-Punk Interior Cockpit View (V -> COCKPIT) ---- */
-.cockpit-overlay{display:none;position:absolute;inset:0;pointer-events:none;z-index:4;overflow:hidden;perspective:900px}
+/* ---- Cockpit view (V -> COCKPIT): graphite canopy, projected HUD, frosted-glass dashboard ----
+   Palette: near-white text, one cool HUD tint, colour only for state (amber = heat/caution, coral = lock/critical). */
+.cockpit-overlay{display:none;position:absolute;inset:0;pointer-events:none;z-index:4;overflow:hidden;
+  --ck-text:rgba(234,240,243,.92);--ck-dim:rgba(222,232,236,.52);--ck-faint:rgba(222,232,236,.14);
+  --ck-warn:#e6a35a;--ck-crit:#ef7a5f}
 #game-shell.flying.cam-cockpit .cockpit-overlay{display:block}
-#game-shell.flying.cam-cockpit .topbar,#game-shell.flying.cam-cockpit .gps-bar,#game-shell.flying.cam-cockpit .left-stack,#game-shell.flying.cam-cockpit .right-stack,#game-shell.flying.cam-cockpit .flight-hud,#game-shell.flying.cam-cockpit .quick-nav,#game-shell.flying.cam-cockpit .crosshair{display:none!important}
-.cockpit-glass{position:absolute;inset:0;background:linear-gradient(125deg,rgba(210,225,232,.05) 0%,transparent 35%,rgba(255,225,195,.02) 60%,transparent 80%,rgba(190,210,220,.05) 100%);box-shadow:inset 0 0 80px rgba(0,0,0,.35)}
-.cockpit-frame{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#game-shell.flying.cam-cockpit .topbar,#game-shell.flying.cam-cockpit .gps-bar,#game-shell.flying.cam-cockpit .left-stack,#game-shell.flying.cam-cockpit .right-stack,#game-shell.flying.cam-cockpit .flight-hud,#game-shell.flying.cam-cockpit .quick-nav,#game-shell.flying.cam-cockpit .planet-beacons{display:none!important}
+.ck-frame{position:absolute;inset:0;width:100%;height:100%}
+.ck-glass{position:absolute;inset:0;background:
+  linear-gradient(118deg,rgba(255,255,255,.045) 0%,transparent 26%,transparent 70%,rgba(255,255,255,.03) 84%,transparent 100%),
+  radial-gradient(ellipse 90% 75% at 50% 42%,transparent 62%,rgba(4,7,9,.42) 100%)}
 
-/* Overhead Attitude & Power Pods + Compass Tape */
-.cp-overhead{position:absolute;top:2.2%;left:0;right:0;display:flex;align-items:flex-start;justify-content:center;gap:2.5vw;padding:0 10%;pointer-events:none;z-index:2}
-.cp-pod{width:190px;background:linear-gradient(180deg,#252b2f,#14181b);border:2px solid #414a50;border-radius:7px;padding:6px 8px;box-shadow:0 8px 20px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.08)}
-.cp-pod-title{font:600 7.5px 'IBM Plex Mono';letter-spacing:1.3px;color:#aeb9b7;text-align:center;border-bottom:1px solid #2e363b;padding-bottom:3px;margin-bottom:5px}
-.cp-pod-body{background:#0b1012;border:1px solid #2c353a;border-radius:3px;padding:6px}
-.cp-ah-body{display:flex;align-items:center;justify-content:space-between;gap:6px}
-.cp-ah-side{display:flex;flex-direction:column;align-items:center;font-family:'IBM Plex Mono';min-width:34px}
-.cp-ah-side small{font-size:6px;color:#7f8d8a;letter-spacing:.7px}
-.cp-ah-side b{font-size:9px;color:#d8e2df;font-weight:500}
-.cp-ah-ball{position:relative;width:54px;height:54px;border-radius:50%;overflow:hidden;border:2px solid #59656b;box-shadow:inset 0 0 8px rgba(0,0,0,.7)}
-.cp-ah-world{position:absolute;left:-20px;right:-20px;top:-30px;bottom:-30px;transform-origin:center center;will-change:transform}
-.cp-ah-sky{height:50%;background:linear-gradient(180deg,#3b6480,#6792ad)}
-.cp-ah-line{height:2px;background:#eef5f2}
-.cp-ah-gnd{height:50%;background:linear-gradient(180deg,#7a5a3a,#4a3420)}
-.cp-ah-wings{position:absolute;left:10px;right:10px;top:50%;height:2px;background:#f0a856;transform:translateY(-50%);box-shadow:0 0 4px #000}
-.cp-pwr-body{display:flex;flex-direction:column;gap:4px}
-.cp-seg-row{display:flex;align-items:center;gap:6px;font:7px 'IBM Plex Mono';color:#a8b4b1;letter-spacing:.8px}
-.cp-seg-row span{width:28px;flex-shrink:0}
-.cp-seg-bar{flex:1;height:7px;background:#101719;border:1px solid #303a3f;border-radius:1px;overflow:hidden;position:relative}
-.cp-seg-bar i{display:block;height:100%;background:repeating-linear-gradient(90deg,#e09b4e 0 6px,#101719 6px 8px);box-shadow:0 0 6px rgba(224,155,78,.35);transition:width .12s}
+.ck-dash{position:absolute;left:0;right:0;bottom:3.2%;height:25%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.78fr) minmax(0,1fr);
+  gap:1.6vw;padding:0 13%;align-items:end;will-change:transform}
+.ck-pane{position:relative;height:100%;padding:14px 16px 12px;border-radius:16px;color:var(--ck-text);font-family:'IBM Plex Mono',monospace;
+  display:flex;flex-direction:column;gap:7px;overflow:hidden;
+  background:linear-gradient(165deg,rgba(255,255,255,.085) 0%,rgba(255,255,255,.025) 38%,rgba(12,16,20,.30) 100%);
+  border:1px solid rgba(255,255,255,.11);
+  -webkit-backdrop-filter:blur(16px) saturate(125%);backdrop-filter:blur(16px) saturate(125%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.13),inset 0 -1px 0 rgba(0,0,0,.25),0 22px 44px rgba(0,0,0,.34)}
+.ck-pane::after{content:"";position:absolute;left:14px;right:14px;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.28),transparent)}
+.ck-left{transform:perspective(900px) rotateY(9deg);transform-origin:right bottom}
+.ck-right{transform:perspective(900px) rotateY(-9deg);transform-origin:left bottom}
+.ck-center{height:112%;padding:10px;align-items:center;justify-content:center;gap:4px}
+.ck-pane header{display:flex;justify-content:space-between;align-items:baseline;font-size:9px;letter-spacing:.18em;color:var(--ck-dim);padding-bottom:6px;border-bottom:1px solid var(--ck-faint);margin-bottom:2px}
+.ck-pane header b{font-weight:500;color:var(--ck-text);letter-spacing:.14em}
+.ck-pane header b.warn{color:var(--ck-warn)}.ck-pane header b.crit{color:var(--ck-crit)}
+.ck-row{display:grid;grid-template-columns:62px 1fr 28px;align-items:center;gap:10px;font-size:8.5px;letter-spacing:.12em;color:var(--ck-dim)}
+.ck-row b{font:600 13px 'Barlow Condensed',sans-serif;letter-spacing:.04em;color:var(--ck-text);text-align:right}
+.ck-bar{height:3px;border-radius:2px;background:rgba(255,255,255,.09);overflow:hidden}
+.ck-bar i{display:block;height:100%;width:0;border-radius:2px;background:rgba(236,242,245,.86);transition:width .15s linear}
+.ck-bar i.warn{background:var(--ck-warn)}.ck-bar i.crit{background:var(--ck-crit)}
+.ck-kv{display:grid;grid-template-columns:44px 1fr auto;align-items:baseline;gap:8px;font-size:8.5px;letter-spacing:.12em;color:var(--ck-dim)}
+.ck-kv b{font:600 14px 'Barlow Condensed',sans-serif;letter-spacing:.06em;color:var(--ck-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ck-kv b.lock{color:var(--ck-crit)}
+.ck-kv span{font:500 12px 'Barlow Condensed',sans-serif;color:var(--ck-dim);letter-spacing:.06em}
+.ck-chips{display:flex;gap:6px;margin-top:auto}
+.ck-chip{pointer-events:auto;cursor:pointer;padding:5px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.04);
+  color:var(--ck-dim);font:500 8.5px 'IBM Plex Mono',monospace;letter-spacing:.16em;transition:background .15s,color .15s,border-color .15s}
+.ck-chip:hover{border-color:rgba(255,255,255,.32);color:var(--ck-text)}
+.ck-chip.on{background:rgba(236,242,245,.9);border-color:transparent;color:#0d1215}
+.ck-chip.on.warn{background:var(--ck-warn)}
+#cockpitRadar{width:auto;height:calc(100% - 18px);aspect-ratio:1/1;max-width:100%;display:block}
+.ck-radar-meta{display:flex;justify-content:space-between;width:100%;padding:0 6px;font-size:8px;letter-spacing:.16em;color:var(--ck-dim)}
+.ck-radar-meta b{font-weight:500;color:var(--ck-text)}
 
-.cockpit-compass{margin-top:26px;width:min(360px,42vw);overflow:hidden;text-align:center;font:10px 'IBM Plex Mono';letter-spacing:4px;color:rgba(235,244,242,.82);text-shadow:0 1px 4px rgba(0,0,0,.6);border-bottom:1px solid rgba(220,235,232,.35);padding-bottom:3px;white-space:nowrap}
-.cockpit-compass .cp-caret{display:block;font-style:normal;font-size:8px;color:#e8ecea;margin-top:2px}
-.cockpit-reticle{position:absolute;top:37%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;border:1.5px solid rgba(130,175,195,.68);border-radius:50%}
-.cockpit-reticle span,.cockpit-reticle i{position:absolute;background:rgba(130,175,195,.75)}
-.cockpit-reticle span{width:48px;height:1px;top:16px;left:-8px}
-.cockpit-reticle i{width:1px;height:48px;left:16px;top:-8px}
+/* Projected flight HUD canvas (all ship cameras) */
+.flight-hud-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5;display:none}
+#game-shell.flying .flight-hud-canvas{display:block}
+#game-shell.flying .crosshair{display:none!important}
+@media(max-width:760px){.ck-dash{padding:0 4%;gap:8px;height:24%}.ck-left,.ck-right{transform:none}.ck-row{grid-template-columns:48px 1fr 22px;gap:6px}.ck-chips{display:none}}
 
-/* Dashboard Rig & 5 Recessed Matte MFD Screens */
-.cp-rig{position:absolute;left:0;right:0;bottom:0;height:52%;display:flex;flex-direction:column;justify-content:space-between;padding:0 2.5% 0;transform-origin:center bottom;will-change:transform}
-.cp-screens{display:grid;grid-template-columns:.85fr 1.15fr 1.28fr 1.05fr .85fr;gap:1.1vw;align-items:stretch;height:45%;margin-top:3.1%;padding:0 1.2%}
-.cp-mfd{position:relative;background:linear-gradient(180deg,#101719,#090e10);border:5px solid #23292d;outline:1.5px solid #485258;box-shadow:inset 0 0 18px rgba(0,0,0,.78),0 6px 18px rgba(0,0,0,.6);border-radius:6px;padding:10px 12px;color:#d6e0dd;overflow:hidden;font-family:'IBM Plex Mono',monospace;display:flex;flex-direction:column;justify-content:center}
-.cp-mfd::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.02) 0 1px,transparent 1px 4px);pointer-events:none}
-.cp-mfd-sys{transform:perspective(500px) rotateY(14deg) rotateZ(-3deg) translateY(16px)}
-.cp-mfd-vel{transform:perspective(500px) rotateY(6deg) rotateZ(-1deg) translateY(5px);flex-direction:row;align-items:center;justify-content:space-between;gap:8px}
-.cp-mfd-radar{padding:4px;transform:translateY(-2px);border-color:#262d31}
-.cp-mfd-radar canvas{width:100%;height:100%;display:block}
-.cp-radar-n{position:absolute;top:4px;left:50%;transform:translateX(-50%);font-size:9px;font-weight:600;color:#dce5e2;z-index:2}
-.cp-mfd-hdg{transform:perspective(500px) rotateY(-6deg) rotateZ(1deg) translateY(5px);flex-direction:row;align-items:stretch;justify-content:space-between;gap:10px}
-.cp-mfd-nav{transform:perspective(500px) rotateY(-14deg) rotateZ(3deg) translateY(16px)}
-.cp-mfd-title{font-size:9.5px;letter-spacing:2px;color:#c9d4d1;margin-bottom:8px;border-bottom:1px solid #2b3438;padding-bottom:3px}
-.cp-mfd-label{font-size:8px;letter-spacing:1.4px;color:#8e9d99}
-.cp-mfd-label span{float:right;color:#e0eae7}
-.cp-mfd-big{font:600 clamp(13px,1.55vw,22px) 'Barlow Condensed',sans-serif;letter-spacing:1px;color:#edf4f2}
-.cp-bar-row{margin:5px 0;font-size:7.5px;letter-spacing:.9px;color:#98a6a3;display:flex;flex-direction:column;gap:3px}
-.cp-bar-row .cp-seg-bar{flex:0 0 9px;width:100%}
-.cp-ship-wire{height:82%;max-width:68px;flex-shrink:0}
-.cp-hdg-main{flex:1;display:flex;flex-direction:column;justify-content:center}
-.cp-hdg-main .cp-seg-bar{flex:0 0 11px;width:100%;margin-top:4px}
-.cp-vs-col{width:26px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:8px;color:#c9d4d1}
-.cp-vs-track{position:relative;flex:1;width:10px;background:#0e1416;border:1px solid #353f44;border-radius:1px}
-.cp-vs-track i{position:absolute;left:1px;right:1px;height:6px;background:#e09b4e;transform:translateY(50%);transition:bottom .1s}
-.cp-nav-body{display:flex;align-items:center;gap:10px}
-.cp-nav-icon{font-size:26px;color:#dce5e2}
-.cp-nav-body small{display:block;font-size:7px;color:#8b9996;letter-spacing:1px}
-.cp-nav-body b{display:block;font:600 17px 'Barlow Condensed',sans-serif;letter-spacing:1px;color:#eef5f3;margin:2px 0}
-.cp-nav-body span{font-size:10px;color:#e09b4e}
+/* ---------- aim / scope / pointer lock ---------- */
+#game-shell.aiming .crosshair{transform:translate(-50%,-50%) scale(.45)!important;opacity:.95}
+.scope-overlay{position:absolute;inset:0;pointer-events:none;display:none;z-index:6;
+  --r:min(42vh,42vw);
+  background:radial-gradient(circle at center,transparent 0,transparent var(--r),rgba(0,0,0,.55) calc(var(--r) + 2px),#000 calc(var(--r) + 14px))}
+#game-shell.scoped .scope-overlay{display:block}
+#game-shell.scoped .crosshair,#game-shell.scoped .topbar,#game-shell.scoped .gps-bar,#game-shell.scoped .flight-prompt,#game-shell.scoped .planet-beacons,#game-shell.scoped .lock-hint,#game-shell.scoped .bottom-left,#game-shell.scoped .bottom-center,#game-shell.scoped .left-stack,#game-shell.scoped .right-stack,#game-shell.scoped .quick-nav{display:none!important}
+.scope-lens{position:absolute;left:50%;top:50%;width:calc(var(--r)*2);height:calc(var(--r)*2);transform:translate(-50%,-50%);border-radius:50%;
+  box-shadow:inset 0 0 60px 18px rgba(0,0,0,.55),0 0 0 2px rgba(20,24,26,.9)}
+.scope-h,.scope-v{position:absolute;background:rgba(8,10,10,.92)}
+.scope-h{left:0;right:0;top:50%;height:2px;transform:translateY(-50%);
+  background:linear-gradient(90deg,#000 0,#000 30%,rgba(8,10,10,.9) 30%,rgba(8,10,10,.9) 47%,transparent 47%,transparent 53%,rgba(8,10,10,.9) 53%,rgba(8,10,10,.9) 70%,#000 70%)}
+.scope-v{top:0;bottom:0;left:50%;width:2px;transform:translateX(-50%);
+  background:linear-gradient(180deg,#000 0,#000 30%,rgba(8,10,10,.9) 30%,rgba(8,10,10,.9) 47%,transparent 47%,transparent 53%,rgba(8,10,10,.9) 53%,rgba(8,10,10,.9) 70%,#000 70%)}
+.scope-dot{position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:#ff4a32;transform:translate(-50%,-50%);box-shadow:0 0 6px rgba(255,74,50,.8)}
+.scope-readout{position:absolute;left:50%;top:calc(50% + var(--r) - 70px);transform:translateX(-50%);display:flex;gap:14px;font-size:10px;letter-spacing:1.2px;color:#ffd65a;text-shadow:0 0 6px rgba(0,0,0,.9)}
+.scope-readout b{font-weight:600}
+.lock-hint{position:absolute;left:50%;top:58%;transform:translateX(-50%);padding:7px 12px;font-size:9px;letter-spacing:1.2px;color:var(--ice);background:rgba(5,20,24,.82);border:1px solid rgba(131,199,184,.35);pointer-events:none;display:none}
+#game-shell.mouse-free .lock-hint{display:block}
+#game-shell.flying.cam-cockpit .toast{top:19%}
 
-/* Industrial Tactical Lower Deck */
-.cp-deck{display:grid;grid-template-columns:1fr 1.25fr 1fr;align-items:end;height:52%;padding:0 2.5% 1.2%;pointer-events:auto}
-.cp-console{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:10px;padding-bottom:10px}
-.cp-subscreen{width:min(240px,100%);background:#0b1012;border:3px solid #262c30;outline:1px solid #444e54;border-radius:4px;padding:5px 9px;font-family:'IBM Plex Mono';color:#cdd8d5;box-shadow:inset 0 0 12px rgba(0,0,0,.75)}
-.cp-sub-title{font-size:6.5px;letter-spacing:1.2px;color:#8b9996;border-bottom:1px solid #262f33;padding-bottom:2px;margin-bottom:3px}
-.cp-sub-vals{display:flex;justify-content:space-between;font-size:8.5px;letter-spacing:.6px;color:#e09b4e}
-.cp-sub-vals b{color:#e6efec;font-weight:500}
-.cp-btn-bank{display:flex;align-items:center;justify-content:center;gap:10px}
-.cp-dial{width:46px;height:46px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#353d42,#121618 70%);border:2px solid #4d575e;box-shadow:inset 0 0 10px #000;display:grid;place-items:center}
-.cp-dial i{width:24px;height:24px;border-radius:50%;border:2px solid #d9934c}
-.cp-btns{display:flex;gap:6px;flex-wrap:nowrap;justify-content:center}
-.cp-btn{min-width:46px;padding:9px 8px;border-radius:3px;border:1.5px solid #525d63;background:linear-gradient(180deg,#30373c,#1a1f22);color:#b9c4c1;font:600 8px 'IBM Plex Mono';letter-spacing:1px;cursor:pointer;box-shadow:0 3px 0 #090c0e,inset 0 1px 0 rgba(255,255,255,.12);transition:transform .08s,background .15s,color .15s}
-.cp-btn:active{transform:translateY(2px);box-shadow:0 1px 0 #090c0e}
-.cp-btn.active{color:#181108;background:linear-gradient(180deg,#e9aa5f,#be7a32);border-color:#f2c98d;box-shadow:0 0 10px rgba(224,155,78,.45),0 2px 0 #5b3812}
-.cp-btn.warn.active,.cp-btn.warn:hover{color:#1b0c00;background:linear-gradient(180deg,#ffb85c,#d96e1c);border-color:#ffd796}
-.cp-btn.fire{background:linear-gradient(180deg,#d8553a,#9e2c18);border-color:#f07d65;color:#fff;box-shadow:0 0 10px rgba(216,85,58,.4),0 3px 0 #4d1208}
-.cp-btn.fire:hover{background:linear-gradient(180deg,#f0694b,#be361d)}
-.cp-yoke-wrap{position:relative;display:flex;justify-content:center;align-items:flex-end;height:100%}
-.cp-yoke-col{position:absolute;bottom:0;width:54px;height:52%;background:linear-gradient(90deg,#121618,#2b3236,#101315);border-radius:6px 6px 0 0;border:1px solid #3c454a}
-.cp-yoke{position:relative;width:min(340px,32vw);z-index:2;transform-origin:center 68%;will-change:transform;filter:drop-shadow(0 12px 18px rgba(0,0,0,.8))}
-.cp-yoke svg{display:block;width:100%;height:auto}
-.cp-throttle-box{position:relative;width:78px;height:82px;background:linear-gradient(180deg,#1a1f22,#0d1012);border:2px solid #485258;border-radius:6px;display:flex;justify-content:space-evenly;align-items:center;padding:8px}
-.cp-throttle-slot{width:8px;height:100%;background:linear-gradient(180deg,#d9934c,#6e4016 65%,#241508);border-radius:2px;box-shadow:0 0 6px rgba(217,147,76,.35)}
-.cp-throttle-handle{position:absolute;left:9px;right:9px;height:20px;bottom:42%;border-radius:3px;background:linear-gradient(180deg,#4c555b,#202528 55%,#121517);border:1.5px solid #6b767d;box-shadow:0 4px 10px rgba(0,0,0,.85);will-change:bottom}
-@media(max-width:760px){.cp-screens{grid-template-columns:1fr 1.2fr 1fr;gap:6px}.cp-mfd-sys,.cp-mfd-nav,.cp-pod,.cp-subscreen{display:none}.cp-yoke{width:210px}.cp-console{gap:6px}}
+/* Menus sit above every HUD layer; ship HUD is hidden while one is open */
+.modal-wrap,.pause-screen{z-index:30}
+#game-shell.menu-open .cockpit-overlay,#game-shell.menu-open .flight-hud-canvas,#game-shell.menu-open .flight-hud,#game-shell.menu-open .flight-prompt,#game-shell.menu-open .gps-bar,#game-shell.menu-open .planet-beacons,#game-shell.menu-open .scope-overlay,#game-shell.menu-open .crosshair,#game-shell.menu-open .lock-hint{display:none!important}
