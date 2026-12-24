@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#07111a">
   <title>ECHOVERSE — Frontier Survey</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,8 +20,8 @@
     <div class="vignette"></div>
     <header class="topbar">
       <div class="brand"><span class="brand-mark">E</span><div><b>ECHOVERSE</b><small>FRONTIER SURVEY PROGRAM</small></div></div>
-      <div class="system-readout"><span class="live-dot"></span><span id="sectorReadout">SECTOR 07 / LYSARA</span><i></i><span id="clock">LOCAL 14:32</span></div>
-      <button class="icon-btn" id="pauseBtn" title="Pause">Ⅱ</button>
+      <div class="system-readout"><span class="live-dot"></span><span id="sectorReadout">SECTOR 07 / LYSARA</span><i></i><span id="clock">LOCAL 07:24 ☀</span><i></i><span id="envReadout">☀ CLEAR · 14°C</span></div>
+      <button class="icon-btn" id="settingsTopBtn" title="Settings (O)">⚙</button><button class="icon-btn" id="pauseBtn" title="Pause">Ⅱ</button>
     </header>
     <div class="gps-bar" id="gpsBar">
       <span class="gps-tag">GPS</span>
@@ -29,6 +31,18 @@
       <span id="gpsDist">18 M</span>
       <i></i>
       <span id="gpsHeading">HDG 180°</span>
+    </div>
+    <!-- Exploration scanner bearing strip (N) + space alert (always on in deep space) -->
+    <div class="scan-hud" id="scanHud">
+      <canvas class="scan-strip" id="scanStrip"></canvas>
+      <div class="space-alert" id="spaceAlert" role="status">
+        <span class="sa-dot"></span>
+        <div><b>SPACE ALERT</b><span id="spaceAlertMain">DEEP SPACE · NO ATMOSPHERE</span><small id="spaceAlertSub">HULL 100% · FUEL 100%</small></div>
+      </div>
+      <div class="space-alert env-alert" id="envAlert" role="alert">
+        <span class="sa-dot"></span>
+        <div><b>ENVIRONMENTAL WARNING</b><span id="envAlertMain">—</span><small id="envAlertSub">—</small></div>
+      </div>
     </div>
 
     <section class="left-stack">
@@ -44,6 +58,11 @@
         <div class="meter-row"><span>VITALS</span><div class="meter"><i id="healthBar" class="health"></i></div><b id="healthValue">100</b></div>
         <div class="meter-row"><span>OXYGEN</span><div class="meter"><i id="oxygenBar" class="oxygen"></i></div><b id="oxygenValue">100</b></div>
         <div class="meter-row"><span>THERMAL</span><div class="meter"><i id="thermalBar" class="thermal"></i></div><b id="thermalValue">100</b></div>
+        <div class="meter-row"><span>BODY</span><div class="meter"><i id="bodyTempBar" class="btemp"></i></div><b id="bodyTempValue">37.0°</b></div>
+        <div class="env-line" id="envLine"></div>
+        <div class="panel-heading ship-heading">RANGER <span id="shipStatusLabel" class="status-good">FLIGHT READY</span></div>
+        <div class="meter-row"><span>HULL</span><div class="meter"><i id="hullBar" class="hullc"></i></div><b id="hullValue">100</b></div>
+        <div class="meter-row"><span>FUEL</span><div class="meter"><i id="fuelBar" class="fuelc"></i></div><b id="fuelValue">80</b></div>
       </div>
       <div class="panel discovery-mini">
         <div class="panel-heading">LOCAL BIOSIGNATURES <span id="scanCount">0 LOGGED</span></div>
@@ -68,6 +87,11 @@
         <button type="button" class="minimap-btn" id="minimapBtn" title="Open Surface Map (M)">
           <canvas id="minimapCanvas" width="144" height="144"></canvas>
         </button>
+        <div class="scan-dev">
+          <div class="meter-row"><span>BATTERY</span><div class="meter"><i id="scanBattBar" class="scanc"></i></div><b id="scanBattV">100</b></div>
+          <div class="scan-mode" id="scanMode">ACTIVE · [N] ON / OFF</div>
+          <ul class="scan-list" id="scanList"><li class="none">Scanning…</li></ul>
+        </div>
         <p id="scannerHint">Aim at a nearby lifeform or mineral and press <kbd>E</kbd> to analyse.</p>
       </div>
     </section>
@@ -111,9 +135,9 @@
         <section class="ck-pane ck-left">
           <header><span>FLIGHT SYSTEMS</span><b id="ckMode">STAB</b></header>
           <div class="ck-row"><span>SHIELD</span><div class="ck-bar"><i id="ckShield"></i></div><b id="ckShieldV">100</b></div>
-          <div class="ck-row"><span>LIFE SUP</span><div class="ck-bar"><i id="ckLife"></i></div><b id="ckLifeV">100</b></div>
+          <div class="ck-row"><span>HULL</span><div class="ck-bar"><i id="ckLife"></i></div><b id="ckLifeV">100</b></div>
           <div class="ck-row"><span>BOOST</span><div class="ck-bar"><i id="ckBoost"></i></div><b id="ckBoostV">100</b></div>
-          <div class="ck-row"><span>THRUST</span><div class="ck-bar"><i id="ckThrust"></i></div><b id="ckThrustV">0</b></div>
+          <div class="ck-row"><span>FUEL</span><div class="ck-bar"><i id="ckThrust"></i></div><b id="ckThrustV">80</b></div>
           <div class="ck-chips">
             <button type="button" class="ck-chip" id="cpBtnGear" title="Landing gear (B)">GEAR</button>
             <button type="button" class="ck-chip" id="cpBtnStab" title="Auto-level stabilizer (L)">STAB</button>
@@ -129,6 +153,8 @@
         <section class="ck-pane ck-right">
           <header><span>TWIN PLASMA</span><b id="ckGunState">READY</b></header>
           <div class="ck-row"><span>HEAT</span><div class="ck-bar"><i id="ckHeat"></i></div><b id="ckHeatV">0</b></div>
+          <div class="ck-row"><span>SCANNER</span><div class="ck-bar"><i id="ckScan"></i></div><b id="ckScanV">100</b></div>
+          <div class="ck-kv"><small>SCAN DOCK</small><b id="ckScanState">DOCKED</b><span>[N]</span></div>
           <div class="ck-kv"><small>LOCK</small><b id="ckLock">NO TARGET</b><span id="ckLockDist"></span></div>
           <div class="ck-kv"><small>NAV</small><b id="cpTarget">—</b><span id="cpDist"></span></div>
           <div class="ck-chips">
@@ -147,9 +173,11 @@
         <div class="flight-readout"><small>V/S</small><b id="flightVS">+0.0 M/S</b></div>
         <div class="flight-readout"><small>HEADING</small><b id="flightHeading">HDG 180°</b></div>
         <div class="flight-readout"><small>BOOST</small><div class="flight-meter"><i id="boostBar"></i></div></div>
+        <div class="flight-readout"><small>FUEL</small><b id="flightFuel">80%</b></div>
+        <div class="flight-readout"><small>HULL</small><b id="flightHull">100%</b></div>
         <div class="flight-readout"><small>SYSTEMS</small><b id="flightMode">STAB · CHASE · GEAR</b></div>
       </div>
-      <div class="flight-controls">W/S THRUST · SHIFT BOOST · X BRAKE · A/D YAW · ↑/↓ PITCH · Q/E ROLL · SPACE/CTRL VTOL · B GEAR · LMB FIRE (LOCK + LEAD) · V CAM · L STAB · H WARP · F LAND</div>
+      <div class="flight-controls">W/S THRUST · SHIFT BOOST · X BRAKE · A/D YAW · ↑/↓ PITCH · Q/E ROLL · SPACE CLIMB · C/CTRL DESCEND · R AUTO-DESCENT · B GEAR · LMB FIRE (LOCK + LEAD) · V CAM · L STAB · H PULSE · F LAND · G DOCK · N SCANNER DOCK · K SHIP</div>
     </div>
     <div class="crosshair"><span></span><i></i></div>
     <!-- Scope view (LONGSHOT, hold RMB): black mask outside the lens, mil-dot reticle, zoom + range readouts -->
@@ -158,15 +186,16 @@
       <div class="scope-readout"><b id="scopeZoom">3× · SCROLL TO ZOOM</b><span id="scopeRange">RNG — M</span></div>
     </div>
     <div class="lock-hint" id="lockHint">CLICK TO CAPTURE MOUSE · ESC TO RELEASE</div>
-    <div class="bottom-left"><span class="key-hint"><kbd>W A S D</kbd> MOVE</span><span class="key-hint"><kbd>LMB</kbd> FIRE</span><span class="key-hint"><kbd>RMB</kbd> AIM</span><span class="key-hint"><kbd>SHIFT</kbd> SPRINT</span><span class="key-hint"><kbd>SPACE</kbd> JUMP</span><span class="key-hint"><kbd>Q</kbd> 1ST / 3RD VIEW</span><span class="key-hint"><kbd>Z X V</kbd> MED / O₂ / THERMAL</span><span class="key-hint"><kbd>U</kbd> HIDE HUD</span></div>
+    <div class="bottom-left"><span class="key-hint"><kbd>W A S D</kbd> MOVE</span><span class="key-hint"><kbd>LMB</kbd> FIRE</span><span class="key-hint"><kbd>RMB</kbd> AIM</span><span class="key-hint"><kbd>SHIFT</kbd> SPRINT</span><span class="key-hint"><kbd>SPACE</kbd> JUMP</span><span class="key-hint"><kbd>Q</kbd> 1ST / 3RD VIEW</span><span class="key-hint"><kbd>N</kbd> SCANNER</span><span class="key-hint"><kbd>K</kbd> SHIP</span><span class="key-hint"><kbd>Z X V</kbd> MED / O₂ / THERMAL</span><span class="key-hint"><kbd>U</kbd> HIDE HUD</span><span class="key-hint"><kbd>Y</kbd> FILTER</span><span class="key-hint"><kbd>O</kbd> SETTINGS</span></div>
     <div class="bottom-center"><div class="interaction" id="interaction"> <kbd>G</kbd> <span>COLLECT RESOURCE</span></div><div class="interaction secondary" id="scanInteraction"><kbd>E</kbd><span>SCAN TARGET</span></div></div>
     <div class="bottom-right"><div class="weapon-slots"><b class="active">1</b><b>2</b><b>3</b><b>4</b></div><div class="tool-label">WEAPON <b id="weaponName">PULSE RIFLE</b></div><div class="ammo-readout"><b id="ammoMag">30 / 30</b> <span id="ammoReserve">90 CELLS</span></div><div class="tool-charge"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="weapon-note">FIRE <kbd>LMB</kbd>/<kbd>T</kbd> · AIM <kbd>RMB</kbd> · RELOAD <kbd>R</kbd> · <kbd>1-4</kbd> SWITCH</div></div>
 
     <nav class="quick-nav">
-      <button data-panel="inventory"><b>▤</b><span>INVENTORY</span><kbd>I</kbd></button>
+      <button data-panel="inventory" class="qn-inv"><b>▤</b><span>INVENTORY</span><em id="invCap">0/24</em><kbd>I</kbd></button>
       <button data-panel="craft"><b>⚒</b><span>CRAFT</span><kbd>C</kbd></button>
       <button data-panel="discoveries"><b>✧</b><span>LOGBOOK</span><kbd>J</kbd></button>
       <button data-panel="map"><b>◎</b><span>STAR MAP</span><kbd>M</kbd></button>
+      <button data-panel="ship"><b>⛭</b><span>SHIP</span><kbd>K</kbd></button>
     </nav>
 
     <div class="modal-wrap hidden" id="panelWrap">
@@ -178,10 +207,11 @@
       <div class="mini-ship"><span>VEL <b id="miniVel">0</b></span><span>ALT <b id="miniAlt">0 M</b></span><span>V/S <b id="miniVS">+0.0</b></span><span>HDG <b id="miniHdg">180°</b></span><span>BOOST <b id="miniBoost">100%</b></span><span id="miniMode">STAB · GEAR</span></div>
     </div>
     <div class="damage-flash" id="damageFlash"></div>
+    <div class="env-vignette" id="envVignette"></div><div class="env-flash" id="envFlash"></div>
     <div class="death-screen hidden" id="deathScreen"><div class="pause-box"><div class="eyebrow">EXOSUIT FAILURE</div><h2 id="deathCause">SUIT FAILURE</h2><p>Rebooting at the Ranger in <b id="deathCountdown">5</b>s. Half of your materials are lost.</p></div></div>
     <div class="toast" id="toast"></div>
     <div class="boot-screen" id="bootScreen"><div class="boot-logo">E</div><div class="boot-title">ECHOVERSE</div><div class="boot-sub">INITIALISING FRONTIER SYSTEMS</div><div class="boot-line"><i></i></div><small>PROCEDURAL TERRAIN // SURVEY NODE 07</small></div>
-    <div class="pause-screen hidden" id="pauseScreen"><div class="pause-box"><div class="eyebrow">SYSTEM PAUSED</div><h2>TAKE A BREATH,<br>EXPLORER.</h2><p>Your expedition is on hold.</p><button class="primary-btn" id="resumeBtn">RESUME EXPEDITION</button></div></div>
+    <div class="pause-screen hidden" id="pauseScreen"><div class="pause-box" id="pauseMain"><div class="eyebrow">SYSTEM PAUSED</div><h2>TAKE A BREATH,<br>EXPLORER.</h2><p>Your expedition is on hold.</p><button class="primary-btn" id="resumeBtn">RESUME EXPEDITION</button><button class="ghost-btn" id="settingsBtn">⚙ SETTINGS · ENVIRONMENT &amp; WEATHER</button></div><div class="settings-box hidden" id="settingsBox"></div></div>
   </main>
   <script src="./src/game.js"></script>
 </body>
