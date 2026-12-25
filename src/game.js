@@ -910,15 +910,21 @@
      Esc releases the mouse and pauses. If the browser refuses pointer lock, click-and-drag still works. */
   const pointerLocked=()=>document.pointerLockElement===canvas;
   const panelOpen=()=>!$("panelWrap").classList.contains("hidden");
-  let lastUnlockAt=-1e9,lockFailed=!canvas.requestPointerLock; // lockFailed: browser refused → clicks act directly
+  let lastUnlockAt=-1e9,lastTouchAt=-1e9,lockFailed=!canvas.requestPointerLock; // lockFailed: browser refused → clicks act directly
+  let captureClickPending=false; // true during a first LMB click that only captures the pointer
+  function syncMouseButtons(buttons){
+    if(state.paused||panelOpen())return;
+    weaponState.mouseTrigger=(buttons&1)!==0;
+    weaponState.aimHeld=(buttons&2)!==0;
+  }
   function lockPointer(){
     if(pointerLocked()||!canvas.requestPointerLock)return;
-    try{const p=canvas.requestPointerLock();if(p&&p.catch)p.catch(()=>{});}catch(err){}
+    try{const p=canvas.requestPointerLock();if(p&&p.catch)p.catch(()=>{lockFailed=true;});}catch(err){lockFailed=true;}
   }
   function unlockPointer(){if(pointerLocked()&&document.exitPointerLock)document.exitPointerLock();}
   document.addEventListener("pointerlockchange",()=>{
     const locked=pointerLocked();
-    if(locked)lockFailed=false;
+    if(locked){lockFailed=false;captureClickPending=false;}
     $("game-shell").classList.toggle("mouse-free",!locked);
     camState.dragging=false;
     if(!locked){
@@ -928,24 +934,40 @@
       if(!state.paused&&!panelOpen())togglePause();
     }
   });
-  document.addEventListener("pointerlockerror",()=>{lockFailed=true;});
+  document.addEventListener("pointerlockerror",()=>{lockFailed=true;captureClickPending=false;});
   canvas.addEventListener("pointerdown",e=>{
-    if(state.paused||e.pointerType==="touch")return; // touch input is handled by the on-screen controls
-    if(!pointerLocked()&&lockFailed){ // fallback: drag to look, clicks still fire/aim; keep retrying the capture
-      if(e.button===0){camState.dragging=true;camState.lastX=e.clientX;camState.lastY=e.clientY;}
-      if(!panelOpen())lockPointer();
-    }
-    if(!pointerLocked()&&!lockFailed){
-      // First click only captures the mouse (it never fires); left-drag is the fallback look
-      if(e.button===0){camState.dragging=true;camState.lastX=e.clientX;camState.lastY=e.clientY;}
+    if(e.pointerType==="touch"){lastTouchAt=performance.now();return;} // touch input is handled by the on-screen controls
+    if(state.paused)return;
+    const aimingNow=(e.buttons&2)!==0||weaponState.aimHeld;
+    if(!pointerLocked()&&!lockFailed&&!aimingNow&&e.button===0){
+      // First plain LMB click captures the mouse (if pointer lock succeeds); drag still works as fallback
+      captureClickPending=true;
+      camState.dragging=true;camState.lastX=e.clientX;camState.lastY=e.clientY;
       if(!panelOpen())lockPointer();
       return;
     }
-    if(e.button===0)weaponState.mouseTrigger=true;   // LMB: fire (on foot) / plasma cannons (ship)
-    if(e.button===2)weaponState.aimHeld=true;        // RMB: aim down sights / scope
+    captureClickPending=false;
+    if(!pointerLocked()){
+      if(e.button===0){camState.dragging=true;camState.lastX=e.clientX;camState.lastY=e.clientY;}
+      if(!panelOpen())lockPointer();
+    }
+    syncMouseButtons(e.buttons); // LMB (1): fire / plasma cannons, RMB (2): aim down sights / scope
+  });
+  // Pointer Events do NOT fire a new pointerdown when chording a 2nd button (e.g. LMB while holding RMB to aim).
+  // Listening to mousedown/mouseup + reading e.buttons guarantees aim + fire always work on every browser/trackpad.
+  canvas.addEventListener("mousedown",e=>{
+    if(state.paused||panelOpen()||performance.now()-lastTouchAt<500)return;
+    if(captureClickPending&&!pointerLocked()&&!lockFailed&&(e.buttons&2)===0)return;
+    if(e.button===0)weaponState.mouseTrigger=true;
+    if(e.button===2)weaponState.aimHeld=true;
   });
   window.addEventListener("pointermove",e=>{
-    if(state.paused||e.pointerType==="touch")return;
+    if(e.pointerType==="touch"){lastTouchAt=performance.now();return;}
+    if(state.paused)return;
+    // Also keep chorded mouse buttons in sync during motion (handles trackpads/browsers that update buttons on move)
+    if(!panelOpen()&&!captureClickPending&&(pointerLocked()||lockFailed||weaponState.aimHeld||(e.buttons&2)!==0)){
+      syncMouseButtons(e.buttons);
+    }
     let dx,dy;
     if(pointerLocked()){dx=e.movementX||0;dy=e.movementY||0;}
     else if(camState.dragging){dx=e.clientX-camState.lastX;dy=e.clientY-camState.lastY;camState.lastX=e.clientX;camState.lastY=e.clientY;}
@@ -954,10 +976,17 @@
   });
   window.addEventListener("pointerup",e=>{
     if(e.pointerType==="touch")return;
-    if(e.button===0){camState.dragging=false;weaponState.mouseTrigger=false;}
+    if(e.button===0)camState.dragging=false;
+    if((e.buttons&1)===0)captureClickPending=false;
+    if(e.button===0||(e.buttons&1)===0)weaponState.mouseTrigger=false;
+    if(e.button===2||(e.buttons&2)===0)weaponState.aimHeld=false;
+  });
+  window.addEventListener("mouseup",e=>{
+    if(performance.now()-lastTouchAt<500)return;
+    if(e.button===0){camState.dragging=false;captureClickPending=false;weaponState.mouseTrigger=false;}
     if(e.button===2)weaponState.aimHeld=false;
   });
-  window.addEventListener("pointercancel",e=>{if(e.pointerType==="touch")return;camState.dragging=false;weaponState.mouseTrigger=false;weaponState.aimHeld=false;});
+  window.addEventListener("pointercancel",e=>{if(e.pointerType==="touch")return;camState.dragging=false;captureClickPending=false;weaponState.mouseTrigger=false;weaponState.aimHeld=false;});
   canvas.addEventListener("wheel",e=>{
     if(state.paused)return;
     e.preventDefault();
