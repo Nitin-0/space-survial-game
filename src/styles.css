@@ -183,6 +183,20 @@
 #game-shell:not(.touch) .toast{top:88px;background:rgba(5,9,11,.86);border:1px solid var(--line);color:var(--ice);border-radius:2px;font-size:8.5px;letter-spacing:1.2px}
 #game-shell:not(.touch) .modal{background:rgba(5,9,11,.94);border:1px solid var(--line)}
 
+/* ---- Old-School IGI Military Binoculars (B on foot) ---- */
+.bino-overlay{display:none;position:absolute;inset:0;pointer-events:none;z-index:12;overflow:hidden}
+#game-shell.bino-on .bino-overlay{display:block}
+#game-shell.bino-on .topbar,#game-shell.bino-on .left-stack,#game-shell.bino-on .right-stack,#game-shell.bino-on .crosshair,#game-shell.bino-on .bottom-right,#game-shell.bino-on .bottom-center,#game-shell.bino-on .flight-prompt,#game-shell.bino-on .lock-hint,#game-shell.bino-on .scan-hud,#game-shell.bino-on .gps-bar,#game-shell.bino-on .planet-beacons{display:none!important}
+.bino-tint{position:absolute;inset:0;background:rgba(12,32,12,.14);transition:background .2s}
+#game-shell.bino-nv .bino-tint{background:rgba(28,150,36,.34);mix-blend-mode:screen}
+#game-shell.bino-nv #renderCanvas{filter:grayscale(1) contrast(1.38) brightness(1.45) sepia(.45) hue-rotate(68deg) saturate(2.6)}
+#game-shell.bino-thermal #renderCanvas{filter:grayscale(1) contrast(1.75) brightness(0.72) invert(0.1)}
+#game-shell.bino-thermal .bino-tint{background:rgba(20,42,32,.28)}
+.bino-scanlines{position:absolute;inset:0;opacity:.16;background:repeating-linear-gradient(0deg,rgba(0,0,0,.55) 0 1px,transparent 1px 3px)}
+#game-shell.bino-nv .bino-scanlines{opacity:.28}
+.bino-mask{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.bino-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+
 /* ---- clean minimal default HUD ---- */
 .objective,.discovery-mini,.planet-card{display:none!important}
 .left-stack{width:236px}
@@ -212,8 +226,8 @@
 
 .ck-dash{position:absolute;left:0;right:0;bottom:3.2%;height:25%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.78fr) minmax(0,1fr);
   gap:1.6vw;padding:0 13%;align-items:end;will-change:transform}
-.ck-pane{position:relative;height:100%;padding:14px 16px 12px;border-radius:16px;color:var(--ck-text);font-family:'IBM Plex Mono',monospace;
-  display:flex;flex-direction:column;gap:7px;overflow:hidden;
+.ck-pane{position:relative;height:100%;padding:11px 15px 10px;border-radius:16px;color:var(--ck-text);font-family:'IBM Plex Mono',monospace;
+  display:flex;flex-direction:column;gap:5px;overflow:hidden;
   background:linear-gradient(165deg,rgba(255,255,255,.085) 0%,rgba(255,255,255,.025) 38%,rgba(12,16,20,.30) 100%);
   border:1px solid rgba(255,255,255,.11);
   -webkit-backdrop-filter:blur(16px) saturate(125%);backdrop-filter:blur(16px) saturate(125%);
@@ -230,7 +244,8 @@
 .ck-bar{height:3px;border-radius:2px;background:rgba(255,255,255,.09);overflow:hidden}
 .ck-bar i{display:block;height:100%;width:0;border-radius:2px;background:rgba(236,242,245,.86);transition:width .15s linear}
 .ck-bar i.warn{background:var(--ck-warn)}.ck-bar i.crit{background:var(--ck-crit)}
-.ck-kv{display:grid;grid-template-columns:44px 1fr auto;align-items:baseline;gap:8px;font-size:8.5px;letter-spacing:.12em;color:var(--ck-dim)}
+.ck-kv{display:grid;grid-template-columns:62px 1fr auto;align-items:baseline;gap:8px;font-size:8px;letter-spacing:.1em;color:var(--ck-dim)}
+.ck-kv small{white-space:nowrap}
 .ck-kv b{font:600 14px 'Barlow Condensed',sans-serif;letter-spacing:.06em;color:var(--ck-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ck-kv b.lock{color:var(--ck-crit)}
 .ck-kv span{font:500 12px 'Barlow Condensed',sans-serif;color:var(--ck-dim);letter-spacing:.06em}

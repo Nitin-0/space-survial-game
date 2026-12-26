@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./src/styles.css?v=hud2">
+  <link rel="stylesheet" href="./src/styles.css?v=gear3">
   <script src="https://cdn.babylonjs.com/babylon.js"></script>
   <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
 </head>
@@ -164,6 +164,7 @@
           <div class="ck-kv"><small>NAV</small><b id="cpTarget">—</b><span id="cpDist"></span></div>
           <div class="ck-chips">
             <button type="button" class="ck-chip" id="cpBtnMap" title="Maps (M)">MAP</button>
+            <button type="button" class="ck-chip" id="cpBtnLights" title="Headlights (P)">LIGHTS</button>
             <button type="button" class="ck-chip" id="cpBtnCam" title="Camera (V)">CAM</button>
           </div>
         </section>
@@ -189,6 +190,34 @@
     <div class="scope-overlay" id="scopeOverlay" aria-hidden="true">
       <div class="scope-lens"><span class="scope-h"></span><span class="scope-v"></span><i class="scope-dot"></i></div>
       <div class="scope-readout"><b id="scopeZoom">3× · SCROLL TO ZOOM</b><span id="scopeRange">RNG — M</span></div>
+    </div>
+    <!-- Old-school military Binoculars overlay (B on foot): double-lens mask, NV / Thermal tint, phosphor-green IGI canvas HUD -->
+    <div class="bino-overlay" id="binoOverlay" aria-hidden="true">
+      <div class="bino-tint"></div>
+      <div class="bino-scanlines"></div>
+      <svg class="bino-mask" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <mask id="binoCut">
+            <rect width="1280" height="800" fill="#fff"/>
+            <circle cx="475" cy="400" r="308" fill="#000"/>
+            <circle cx="805" cy="400" r="308" fill="#000"/>
+          </mask>
+          <radialGradient id="binoRimL" cx="475" cy="400" r="312" gradientUnits="userSpaceOnUse">
+            <stop offset="82%" stop-color="rgba(0,0,0,0)"/>
+            <stop offset="96%" stop-color="rgba(0,0,0,0.68)"/>
+            <stop offset="100%" stop-color="#020503"/>
+          </radialGradient>
+          <radialGradient id="binoRimR" cx="805" cy="400" r="312" gradientUnits="userSpaceOnUse">
+            <stop offset="82%" stop-color="rgba(0,0,0,0)"/>
+            <stop offset="96%" stop-color="rgba(0,0,0,0.68)"/>
+            <stop offset="100%" stop-color="#020503"/>
+          </radialGradient>
+        </defs>
+        <rect width="1280" height="800" fill="#020503" mask="url(#binoCut)"/>
+        <circle cx="475" cy="400" r="310" fill="url(#binoRimL)" stroke="#162e14" stroke-width="2"/>
+        <circle cx="805" cy="400" r="310" fill="url(#binoRimR)" stroke="#162e14" stroke-width="2"/>
+      </svg>
+      <canvas class="bino-canvas" id="binoCanvas"></canvas>
     </div>
     <div class="lock-hint" id="lockHint">CLICK TO CAPTURE MOUSE · ESC TO RELEASE</div>
     <div class="bottom-left"><span class="key-hint"><kbd>W A S D</kbd> MOVE</span><span class="key-hint"><kbd>LMB</kbd> FIRE</span><span class="key-hint"><kbd>RMB</kbd> AIM</span><span class="key-hint"><kbd>SHIFT</kbd> SPRINT</span><span class="key-hint"><kbd>SPACE</kbd> JUMP</span><span class="key-hint"><kbd>Q</kbd> 1ST / 3RD VIEW</span><span class="key-hint"><kbd>N</kbd> SCANNER</span><span class="key-hint"><kbd>K</kbd> SHIP</span><span class="key-hint"><kbd>Z X V</kbd> MED / O₂ / THERMAL</span><span class="key-hint"><kbd>U</kbd> HIDE HUD</span><span class="key-hint"><kbd>Y</kbd> FILTER</span><span class="key-hint"><kbd>O</kbd> SETTINGS</span></div>
@@ -218,6 +247,6 @@
     <div class="boot-screen" id="bootScreen"><div class="boot-logo">E</div><div class="boot-title">ECHOVERSE</div><div class="boot-sub">INITIALISING FRONTIER SYSTEMS</div><div class="boot-line"><i></i></div><small>PROCEDURAL TERRAIN // SURVEY NODE 07</small></div>
     <div class="pause-screen hidden" id="pauseScreen"><div class="pause-box" id="pauseMain"><div class="eyebrow">SYSTEM PAUSED</div><h2>TAKE A BREATH,<br>EXPLORER.</h2><p>Your expedition is on hold.</p><button class="primary-btn" id="resumeBtn">RESUME EXPEDITION</button><button class="ghost-btn" id="settingsBtn">⚙ SETTINGS · ENVIRONMENT &amp; WEATHER</button></div><div class="settings-box hidden" id="settingsBox"></div></div>
   </main>
-  <script src="./src/game.js?v=lock2"></script>
+  <script src="./src/game.js?v=gear3"></script>
 </body>
 </html>

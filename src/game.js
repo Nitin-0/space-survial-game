@@ -817,20 +817,20 @@
           shipRoot.position.z-Math.cos(yaw)*hDist
         );
       }
-    }else if(camState.fpMode||weaponState.scoped){
-      const scoped=weaponState.scoped,aim=curWeapon().aim;
+    }else if(camState.fpMode||weaponState.scoped||gear.binoOn){
+      const scoped=weaponState.scoped,bino=gear.binoOn,aim=curWeapon().aim;
       const yaw=camState.yaw;
-      const lookPitch=clamp(-camState.pitch+weaponState.recoil,-1.05,1.05);
+      const lookPitch=clamp(-camState.pitch+(bino?0:weaponState.recoil),-1.05,1.05);
       const fwd=new BABYLON.Vector3(Math.sin(yaw)*Math.cos(lookPitch),Math.sin(lookPitch),Math.cos(yaw)*Math.cos(lookPitch));
       const moving=keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD||keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight;
       if(moving&&playerPhys.grounded)fpSway.bobT+=dt*(playerPhys.sprinting?12:8.2);
-      const bobK=scoped?0.15:1-weaponState.aimT*0.6; // steadier view while aiming, almost still in the scope
+      const bobK=bino?0.12:scoped?0.15:1-weaponState.aimT*0.6; // steadier view while aiming, almost still in optics
       const bobY=(moving&&playerPhys.grounded?Math.sin(fpSway.bobT*2)*(playerPhys.sprinting?0.055:0.032):Math.sin(time*1.8)*0.008)*bobK;
       camPos=new BABYLON.Vector3(playerRoot.position.x,playerRoot.position.y+1.65+bobY,playerRoot.position.z);
       target=camPos.add(fwd.scale(24));
       playerRoot.rotation.y=yaw;
       const hipFov=playerPhys.sprinting&&moving?1.04:HIP_FOV_FP;
-      targetFov=scoped?scopeFov():BABYLON.Scalar.Lerp(hipFov,(aim?.fov??0.8)*1.15,weaponState.aimT);
+      targetFov=bino?binoFov():scoped?scopeFov():BABYLON.Scalar.Lerp(hipFov,(aim?.fov??0.8)*1.15,weaponState.aimT);
     }else{
       const yaw=camState.yaw;
       const pitch=Math.max(-0.7,camState.pitch-weaponState.recoil); // recoil kicks the view up
@@ -876,7 +876,7 @@
   function toggleFirstPerson(){
     if(state.flying)return;
     camState.fpMode=!camState.fpMode;
-    setPlayerBodyVisible(!camState.fpMode&&!weaponState.scoped);
+    setPlayerBodyVisible(!camState.fpMode&&!weaponState.scoped&&!gear.binoOn);
     if(fpWeaponRig)fpWeaponRig.setEnabled(camState.fpMode&&!state.dead);
     if(camState.fpMode){
       camState.pitch=clamp(camState.pitch,-0.9,0.9);
@@ -888,7 +888,7 @@
   }
   function updateFPWeaponView(dt){
     if(!fpWeaponRig)return;
-    const active=camState.fpMode&&!state.flying&&!state.dead&&!weaponState.scoped;
+    const active=camState.fpMode&&!state.flying&&!state.dead&&!weaponState.scoped&&!gear.binoOn;
     fpWeaponRig.setEnabled(active);
     if(!active)return;
     const w=WEAPONS[weaponState.index], g=weaponState.guns[weaponState.index];
@@ -992,6 +992,7 @@
   canvas.addEventListener("wheel",e=>{
     if(state.paused)return;
     e.preventDefault();
+    if(gear.binoOn){cycleBinoZoom(e.deltaY<0?1:-1);return;} // wheel up = more magnification
     if(weaponState.scoped){cycleScopeZoom(e.deltaY<0?1:-1);return;} // wheel up = more zoom
     const delta=Math.sign(e.deltaY)*0.8;
     if(state.flying){
@@ -1383,6 +1384,197 @@
     if(bump){bump.uScale=bump.vScale=34;}
     return {tex,bump};
   }
+  let volFogLayers = [], grassField = { meshes: [], bufs: [], key: "", hidden: false, mat: null };
+  // ---- Layered Volumetric Valley Fog Sheets (lightweight atmospheric mist planes) ----
+  function createVolumetricFog(p){
+    volFogLayers = [];
+    const S = 128;
+    const tex = new BABYLON.DynamicTexture(`volFogTex-${p.id}`, { width: S, height: S }, scene, false);
+    const ctx = tex.getContext(), img = ctx.createImageData(S, S), d = img.data;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const u = x / S, v = y / S;
+      const n = tileFbm(u, v, 3, 3, p.seed + 551);
+      const rad = Math.hypot(u - 0.5, v - 0.5) * 2;
+      const edge = clamp(1 - sstep(0.55, 1.0, rad), 0, 1);
+      const a = clamp(sstep(0.28, 0.85, n) * edge * 255, 0, 255);
+      const i = (y * S + x) * 4;
+      d[i] = 255; d[i + 1] = 255; d[i + 2] = 255; d[i + 3] = Math.round(a);
+    }
+    ctx.putImageData(img, 0, 0); tex.update(false);
+    tex.hasAlpha = true;
+    const fc = BABYLON.Color3.FromHexString(p.fogColor);
+    const baseY = p.id === "ignis" ? -4 : p.id === "glacies" ? -2 : 2;
+    const layerDefs = [
+      { y: baseY, size: 7800, baseA: p.id === "ignis" ? 0.22 : 0.20, drift: 0.004 },
+      { y: baseY + 14, size: 9600, baseA: p.id === "ignis" ? 0.14 : 0.13, drift: -0.0028 },
+      { y: baseY + 34, size: 12000, baseA: 0.07, drift: 0.0018 }
+    ];
+    layerDefs.forEach((ld, idx) => {
+      const mat = new BABYLON.StandardMaterial(`volFogMat-${p.id}-${idx}`, scene);
+      mat.diffuseTexture = tex;
+      mat.opacityTexture = tex;
+      mat.emissiveColor = fc.scale(p.id === "ignis" ? 0.9 : 0.85);
+      mat.diffuseColor = fc.scale(0.5);
+      mat.specularColor = new BABYLON.Color3(0, 0, 0);
+      mat.disableLighting = true;
+      mat.backFaceCulling = false;
+      mat.alpha = ld.baseA;
+      mat.depthWrite = false;
+      const plane = BABYLON.MeshBuilder.CreateGround(`vol-fog-${idx}`, { width: ld.size, height: ld.size, subdivisions: 1 }, scene);
+      plane.parent = worldRoot;
+      plane.position.y = ld.y;
+      plane.material = mat;
+      plane.isPickable = false;
+      plane.renderingGroupId = 0;
+      volFogLayers.push({ mesh: plane, mat, baseA: ld.baseA, drift: ld.drift, baseY: ld.y });
+    });
+  }
+  function updateVolumetricFog(dt, spaceT){
+    if (!volFogLayers.length) return;
+    const envMul = Math.min(1.6, envFogMul());
+    const nightDim = 1 - env.night * 0.55;
+    const fc = scene.fogColor;
+    volFogLayers.forEach((l, i) => {
+      const fade = Math.max(0, 1 - spaceT * 1.15);
+      l.mesh.setEnabled(fade > 0.01);
+      if (fade <= 0.01) return;
+      l.mat.alpha = l.baseA * fade * envMul * (0.85 + 0.15 * Math.sin(time * 0.25 + i * 1.7));
+      l.mat.emissiveColor.set(fc.r * nightDim, fc.g * nightDim, fc.b * nightDim);
+      if (l.mat.diffuseTexture) {
+        l.mat.diffuseTexture.uOffset = (l.mat.diffuseTexture.uOffset + l.drift * dt) % 1;
+        l.mat.diffuseTexture.vOffset = (l.mat.diffuseTexture.vOffset + l.drift * 0.55 * dt) % 1;
+      }
+      if (camera) { l.mesh.position.x = camera.position.x; l.mesh.position.z = camera.position.z; }
+    });
+  }
+  // ---- Thousands of Thin-Instanced Curved Grass Tufts (2 draw calls total!) ----
+  const GRASS_CELL = 8, GRASS_R = 76, GRASS_CAP_WIDE = 2400, GRASS_CAP_TALL = 1400;
+  function makeGrassTuftMesh(name, blades, tall, mat){
+    const positions = [], normals = [], colors = [], indices = [];
+    let vBase = 0;
+    for (let b = 0; b < blades; b++) {
+      const a = (b / blades) * Math.PI * 2 + (b % 2) * 0.35;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const tx = -sa, tz = ca; // tangent across blade width
+      const w = tall ? 0.07 : 0.095;
+      const h = tall ? (0.72 + (b % 3) * 0.14) : (0.42 + (b % 2) * 0.12);
+      const lean = tall ? 0.22 : 0.28;
+      const ox = ca * 0.09, oz = sa * 0.09;
+      // 3-segment curved blade tapering to a sharp tip (smooth organic silhouette!)
+      const segs = 2;
+      for (let s = 0; s <= segs; s++) {
+        const t = s / segs;
+        const curW = w * (1 - t * 0.85);
+        const y = t * h;
+        const bend = t * t * lean;
+        const cx = ox + ca * bend, cz = oz + sa * bend;
+        // Root-to-tip ambient occlusion + sun-kissed tip gradient
+        const ao = 0.42 + t * 0.72;
+        if (s < segs) {
+          positions.push(cx - tx * curW, y, cz - tz * curW, cx + tx * curW, y, cz + tz * curW);
+          normals.push(0, 1, 0, 0, 1, 0);
+          colors.push(ao * 0.9, ao, ao * 0.82, 1, ao * 0.9, ao, ao * 0.82, 1);
+          const r0 = vBase + s * 2;
+          indices.push(r0, r0 + 1, r0 + 2, r0 + 1, r0 + 3, r0 + 2);
+        } else {
+          positions.push(cx, y, cz);
+          normals.push(0, 1, 0);
+          colors.push(1.08, 1.15, 0.88, 1);
+        }
+      }
+      vBase += segs * 2 + 1;
+    }
+    const vd = new BABYLON.VertexData();
+    vd.positions = positions; vd.normals = normals; vd.colors = colors; vd.indices = indices;
+    const mesh = new BABYLON.Mesh(name, scene);
+    vd.applyToMesh(mesh);
+    mesh.parent = worldRoot;
+    mesh.material = mat;
+    mesh.isPickable = false;
+    mesh.alwaysSelectAsActiveMesh = false;
+    return mesh;
+  }
+  function createGrassField(p){
+    grassField = { meshes: [], bufs: [], key: "", hidden: false, mat: null, cap: [GRASS_CAP_WIDE, GRASS_CAP_TALL] };
+    // Sparse dry blades on IGNIS-7, frosted sedge on GLACIES-2, lush emerald meadow on LYSARA-4
+    const colHex = p.id === "lysara" ? "#5c8c46" : p.id === "ignis" ? "#6d4e3b" : "#8da59c";
+    const emiHex = p.id === "lysara" ? "#1d3012" : p.id === "ignis" ? "#1b1008" : "#223034";
+    const gm = new BABYLON.StandardMaterial(`grassTuftMat-${p.id}`, scene);
+    gm.diffuseColor = BABYLON.Color3.FromHexString(colHex);
+    gm.emissiveColor = BABYLON.Color3.FromHexString(emiHex);
+    gm.specularColor = new BABYLON.Color3(0.08, 0.1, 0.06);
+    gm.backFaceCulling = false;
+    grassField.mat = gm;
+    const mWide = makeGrassTuftMesh(`grass-wide-${p.id}`, 5, false, gm);
+    const mTall = makeGrassTuftMesh(`grass-tall-${p.id}`, 4, true, gm);
+    const bufW = new Float32Array(GRASS_CAP_WIDE * 16);
+    const bufT = new Float32Array(GRASS_CAP_TALL * 16);
+    mWide.thinInstanceSetBuffer("matrix", bufW, 16, false);
+    mTall.thinInstanceSetBuffer("matrix", bufT, 16, false);
+    mWide.thinInstanceCount = 0;
+    mTall.thinInstanceCount = 0;
+    grassField.meshes = [mWide, mTall];
+    grassField.bufs = [bufW, bufT];
+  }
+  function rebuildGrassField(rx, rz){
+    if (!grassField.meshes.length) return;
+    const p = currentPlanet, basin = p.basin ? (p.basinLevel ?? -10) : -1e9;
+    const perCell = p.id === "lysara" ? 7 : p.id === "glacies" ? 3 : 2;
+    const c0x = Math.floor(rx / GRASS_CELL), c0z = Math.floor(rz / GRASS_CELL), span = Math.ceil(GRASS_R / GRASS_CELL);
+    let cW = 0, cT = 0;
+    const bufW = grassField.bufs[0], bufT = grassField.bufs[1], w = {};
+    for (let i = -span; i <= span; i++) for (let j = -span; j <= span; j++) {
+      const cx = c0x + i, cz = c0z + j, wx = cx * GRASS_CELL, wz = cz * GRASS_CELL;
+      const ddx = wx + GRASS_CELL * 0.5 - rx, ddz = wz + GRASS_CELL * 0.5 - rz;
+      const d2 = ddx * ddx + ddz * ddz;
+      if (d2 > GRASS_R * GRASS_R) continue;
+      const dist = Math.sqrt(d2);
+      const edgeFade = clamp(1 - sstep(GRASS_R * 0.65, GRASS_R, dist), 0, 1);
+      if (edgeFade < 0.08) continue;
+      const rng = seeded((hash2(cx, cz, p.seed + 1313) * 4294967296) >>> 0);
+      regionWeights(p, wx, wz, w);
+      const patch = sstep(0.28, 0.72, fbm(wx / 62, wz / 62, p.seed + 1414, 2));
+      const dens = (w.plains * 1.1 + w.hills * 0.85 + w.valley * (p.id === "lysara" ? 1.15 : 0.1) + w.plateau * 0.55 + w.mountain * 0.15) * (0.25 + 0.85 * patch);
+      const n = Math.floor(dens * perCell + rng() * 0.9);
+      for (let k = 0; k < n; k++) {
+        const x = wx + rng() * GRASS_CELL, z = wz + rng() * GRASS_CELL;
+        const r1 = rng(), r2 = rng(), r3 = rng();
+        if (Math.hypot(x - 13, z + 12) < 6.5) continue;
+        const h = heightAt(x, z);
+        if (h < basin + 0.35 || (p.id === "glacies" && h > 56)) continue;
+        const nrm = terrainNormalAt(x, z);
+        if (1 - nrm.y > 0.28) continue; // keep steep rocky cliffs bare
+        const sc = (0.72 + r1 * 0.68) * edgeFade;
+        groundQuat(nrm, 0.45, r2 * Math.PI * 2, _pQ);
+        _pS.set(sc * (0.85 + r3 * 0.35), sc * (0.8 + r1 * 0.45), sc * (0.85 + r3 * 0.35));
+        _pP.set(x, h - 0.05, z);
+        BABYLON.Matrix.ComposeToRef(_pS, _pQ, _pP, _pM);
+        if (r3 < 0.62 && cW < GRASS_CAP_WIDE) { _pM.copyToArray(bufW, cW * 16); cW++; }
+        else if (cT < GRASS_CAP_TALL) { _pM.copyToArray(bufT, cT * 16); cT++; }
+      }
+    }
+    grassField.meshes[0].thinInstanceCount = cW;
+    grassField.meshes[1].thinInstanceCount = cT;
+    if (cW) grassField.meshes[0].thinInstanceBufferUpdated("matrix");
+    if (cT) grassField.meshes[1].thinInstanceBufferUpdated("matrix");
+  }
+  function updateGrassField(){
+    if (!grassField.meshes.length || !playerRoot) return;
+    const ref = state.flying && shipRoot ? shipRoot.position : playerRoot.position;
+    const alt = ref.y - heightAt(ref.x, ref.z);
+    if (state.flying && alt > 68) {
+      if (!grassField.hidden) {
+        grassField.meshes.forEach(m => { m.thinInstanceCount = 0; });
+        grassField.hidden = true; grassField.key = "";
+      }
+      return;
+    }
+    const key = `${Math.floor(ref.x / GRASS_CELL)},${Math.floor(ref.z / GRASS_CELL)}`;
+    if (key !== grassField.key) {
+      grassField.key = key; grassField.hidden = false;
+      rebuildGrassField(ref.x, ref.z);
+    }
+  }
   function createTerrain(){
     const size=WORLD_SIZE, n=TERRAIN_RES, positions=[], indices=[], normals=[], uvs=[], colors=[];
     const grid=new Float32Array((n+1)*(n+1));
@@ -1393,32 +1585,54 @@
       positions.push(x,h,z); uvs.push(ix/n*85,iz/n*85);
       if(ix<n&&iz<n){const a=iz*(n+1)+ix,b=a+1,c=a+n+1,d=c+1;indices.push(a,b,c,b,d,c);}
     }
+    // Smooth displacement pass: relax sharp grid kinks on gentle slopes while preserving cliff edges
+    const smoothH=new Float32Array(grid);
+    for(let iz=1;iz<n;iz++) for(let ix=1;ix<n;ix++){
+      const idx=iz*(n+1)+ix, c=grid[idx];
+      const avg=(grid[idx-1]+grid[idx+1]+grid[idx-(n+1)]+grid[idx+(n+1)])*0.25;
+      const diff=Math.abs(avg-c);
+      const k=diff<4.5?0.26:0.06; // stronger smoothing on rolling hills, keeps plateau rims crisp
+      smoothH[idx]=c+(avg-c)*k;
+    }
+    grid.set(smoothH);
+    for(let i=0;i<=n*n+2*n;i++) positions[i*3+1]=grid[i];
     BABYLON.VertexData.ComputeNormals(positions,indices,normals);
-    // Bake height & slope vertex colors so valleys, cliffs, peaks and shorelines blend seamlessly in 1 draw call
+    // Multi-biome texture splatting weights baked into vertex colors (grass, rock, snow, lava shorelines)
     const p=currentPlanet, mix=(a,b,t)=>a+(b-a)*t;
     const palette=p.id==="lysara"
-      ? {low:[0.30,0.44,0.34], mid:[0.44,0.62,0.42], alt:[0.62,0.67,0.43], cliff:[0.48,0.47,0.40], peak:[0.58,0.63,0.60], plain:[0.47,0.66,0.40], plat:[0.56,0.60,0.42]}
+      ? {low:[0.26,0.40,0.28], mid:[0.42,0.64,0.38], alt:[0.60,0.66,0.40], cliff:[0.46,0.45,0.39], peak:[0.86,0.91,0.92], plain:[0.45,0.68,0.36], plat:[0.54,0.58,0.42], rim:[0.34,0.36,0.30]}
       : p.id==="ignis"
-      ? {low:[0.28,0.16,0.12], mid:[0.34,0.22,0.17], alt:[0.48,0.29,0.21], cliff:[0.22,0.16,0.15], peak:[0.54,0.38,0.30], plain:[0.42,0.34,0.29], plat:[0.27,0.18,0.15]}
-      : {low:[0.56,0.72,0.84], mid:[0.74,0.84,0.92], alt:[0.64,0.76,0.88], cliff:[0.42,0.55,0.69], peak:[0.90,0.95,0.99], plain:[0.86,0.91,0.96], plat:[0.66,0.80,0.92]};
+      ? {low:[0.48,0.18,0.08], mid:[0.32,0.21,0.17], alt:[0.46,0.28,0.20], cliff:[0.20,0.15,0.14], peak:[0.54,0.38,0.30], plain:[0.40,0.32,0.28], plat:[0.26,0.17,0.14], rim:[0.92,0.36,0.12]}
+      : {low:[0.48,0.68,0.84], mid:[0.74,0.84,0.92], alt:[0.62,0.76,0.88], cliff:[0.38,0.52,0.68], peak:[0.96,0.98,1.00], plain:[0.88,0.93,0.98], plat:[0.64,0.79,0.92], rim:[0.56,0.76,0.90]};
     const rw={};
     for(let i=0;i<(n+1)*(n+1);i++){
       const x=positions[i*3], h=positions[i*3+1], z=positions[i*3+2];
       const ny=Math.abs(normals[i*3+1]);
-      const slope=clamp((1-ny)*4.2,0,1);
+      const slope=clamp((1-ny)*4.4,0,1);
       const macro=clamp(0.5+0.32*Math.sin(x*0.0042+z*0.0029)+0.18*Math.cos(x*0.0085-z*0.0071),0,1);
       let r=mix(palette.mid[0],palette.alt[0],macro);
       let g=mix(palette.mid[1],palette.alt[1],macro);
       let b=mix(palette.mid[2],palette.alt[2],macro);
       regionWeights(p,x,z,rw);
-      r=mix(r,palette.plain[0],rw.plains*0.55);g=mix(g,palette.plain[1],rw.plains*0.55);b=mix(b,palette.plain[2],rw.plains*0.55);
-      r=mix(r,palette.plat[0],rw.plateau*0.6);g=mix(g,palette.plat[1],rw.plateau*0.6);b=mix(b,palette.plat[2],rw.plateau*0.6);
-      const lowT=clamp(Math.max((0-h)/16,rw.valley*0.6),0,1);
+      r=mix(r,palette.plain[0],rw.plains*0.58);g=mix(g,palette.plain[1],rw.plains*0.58);b=mix(b,palette.plain[2],rw.plains*0.58);
+      r=mix(r,palette.plat[0],rw.plateau*0.62);g=mix(g,palette.plat[1],rw.plateau*0.62);b=mix(b,palette.plat[2],rw.plateau*0.62);
+      const lowT=clamp(Math.max((0-h)/16,rw.valley*0.62),0,1);
       r=mix(r,palette.low[0],lowT*0.72);g=mix(g,palette.low[1],lowT*0.72);b=mix(b,palette.low[2],lowT*0.72);
-      const peakT=clamp((h-38)/40,0,1);
-      r=mix(r,palette.peak[0],peakT*0.75);g=mix(g,palette.peak[1],peakT*0.75);b=mix(b,palette.peak[2],peakT*0.75);
-      const cliffT=clamp((slope-0.18)/0.5,0,1);
-      r=mix(r,palette.cliff[0],cliffT*0.88);g=mix(g,palette.cliff[1],cliffT*0.88);b=mix(b,palette.cliff[2],cliffT*0.88);
+      // Warm glowing ember rim along IGNIS lava shorelines / mossy shoreline / glacial ice edge
+      if(p.basin){
+        const bLvl=p.basinLevel??-10;
+        const rimT=clamp(1-Math.abs(h-bLvl)/5.5,0,1);
+        r=mix(r,palette.rim[0],rimT*(p.id==="ignis"?0.68:0.45));
+        g=mix(g,palette.rim[1],rimT*(p.id==="ignis"?0.68:0.45));
+        b=mix(b,palette.rim[2],rimT*(p.id==="ignis"?0.68:0.45));
+      }
+      // Alpine snow / frost caps on high mountain ridges
+      const snowStart=p.id==="glacies"?12:p.id==="lysara"?46:999;
+      const peakT=clamp((h-snowStart)/32,0,1)*(1-slope*0.55);
+      r=mix(r,palette.peak[0],peakT*0.85);g=mix(g,palette.peak[1],peakT*0.85);b=mix(b,palette.peak[2],peakT*0.85);
+      // Exposed rock strata on steep cliffs & slopes
+      const cliffT=clamp((slope-0.16)/0.44,0,1);
+      r=mix(r,palette.cliff[0],cliffT*0.92);g=mix(g,palette.cliff[1],cliffT*0.92);b=mix(b,palette.cliff[2],cliffT*0.92);
       colors.push(r,g,b,1);
     }
     const vd=new BABYLON.VertexData(); vd.positions=positions;vd.indices=indices;vd.normals=normals;vd.uvs=uvs;vd.colors=colors;
@@ -1465,7 +1679,8 @@
       ice.material=basinMat;
       ice.freezeWorldMatrix();
     }
-
+    createVolumetricFog(p);
+    createGrassField(p);
   }
   function loadPlanet(index, initial=false, keepFlying=false){
     const p=PLANETS[index];if(!p)return;
@@ -1934,13 +2149,21 @@
     if(["Space","ArrowUp","ArrowDown","Tab"].includes(e.code)&&(!e.code.startsWith("Tab")||state.flying))e.preventDefault();
     if(e.repeat)return;
     if((state.dead||state.paused)&&e.code!=="Escape")return; // only Escape (resume) works while paused or dead
+    if(gear.binoOn&&!state.flying){
+      if(e.code==="KeyB"||e.code==="Escape"){toggleBinoculars(false);return;}
+      if(e.code==="KeyN"){toggleBinoMode(1);return;} // Night Vision
+      if(e.code==="KeyH"){toggleBinoMode(2);return;} // Thermal Vision
+    }
+    if(e.code==="KeyL"&&!state.flying){toggleTorch();return;}
+    if(e.code==="KeyP"){if(state.flying)toggleHeadlights();else toggleTorch();return;}
+    if(e.code==="KeyB"&&!state.flying){toggleBinoculars();return;}
     if(e.code==="Tab"&&state.flying){cycleShipLock(false);return;}
     if(e.code==="KeyZ"&&state.flying&&shipPhys.hardLock){
       shipPhys.hardLock=null;shipPhys.tracking=false;toast("TARGET LOCK CLEARED");return;
     }
     if(e.code==="KeyE"&&!state.flying)scanTarget();
-    if(e.code==="KeyQ"&&!state.flying)toggleFirstPerson();
-    if(e.code==="KeyF")toggleFlight();                       // board / auto-land / abort / disembark
+    if(e.code==="KeyQ"&&!state.flying&&!gear.binoOn)toggleFirstPerson();
+    if(e.code==="KeyF"){if(gear.binoOn)toggleBinoculars(false);toggleFlight();}                       // board / auto-land / abort / disembark
     if(e.code==="KeyG"&&!state.flying)collectTarget();        // collect minerals / harvest flora
     if(e.code==="KeyB"&&state.flying){
       shipPhys.manualGear=!shipPhys.manualGear;
@@ -2626,12 +2849,17 @@
     updatePickups(dt);
     updateFX(dt);
     updateSurfaceProps(dt);
+    updateGrassField();
     updateSurvival(dt);
+    updateTacticalGear(dt);
     const shell=$("game-shell");
     shell.classList.toggle("flying",!!state.flying);
     shell.classList.toggle("cam-cockpit",!!state.flying&&shipPhys.camMode===1);
     shell.classList.toggle("fp-mode",!!camState.fpMode&&!state.flying);
-    shell.classList.toggle("aiming",weaponState.aimT>0.5&&!weaponState.scoped);
+    shell.classList.toggle("aiming",weaponState.aimT>0.5&&!weaponState.scoped&&!gear.binoOn);
+    shell.classList.toggle("bino-on",!!gear.binoOn&&!state.flying);
+    shell.classList.toggle("bino-nv",!!gear.binoOn&&!state.flying&&gear.binoMode===1);
+    shell.classList.toggle("bino-thermal",!!gear.binoOn&&!state.flying&&gear.binoMode===2);
     const pos=state.flying&&shipRoot?shipRoot.position:playerRoot.position;
     $("coords").textContent=`X ${pos.x>=0?"+":""}${pos.x.toFixed(1)} / Z ${pos.z>=0?"+":""}${pos.z.toFixed(1)}`;
     skyPlanets.forEach((sp,i)=>{sp.mesh.rotation.y+=dt*(0.03+i*0.012);});
@@ -2760,6 +2988,7 @@
     );
     // Fade fog out to crystal-clear space vacuum
     scene.fogDensity=currentPlanet.fogDensity*envFogMul()*(1-spaceT);
+    updateVolumetricFog(dt,spaceT);
     // Brighten twinkling stars in space
     if(spaceStarMat)spaceStarMat.alpha=Math.max(0.14+spaceT*0.86,0.14+env.night*0.8);
     // On the surface: neighbor planets & sun appear tiny and subtle (like distant stars/moons)
@@ -3040,6 +3269,7 @@
     chip("cpBtnGear",shipPhys.gearDeploy>0.5);
     chip("cpBtnStab",shipPhys.autoLevel);
     chip("cpBtnLand",shipPhys.autoLanding,"warn");
+    chip("cpBtnLights",gear.headlightsOn,"warn");
   }
   // Heading-up radar: minerals, hostiles (locked one ringed), GPS route, north marker
   function drawCockpitRadar(){
@@ -3090,6 +3320,7 @@
   if($("cpBtnStab"))$("cpBtnStab").addEventListener("click",()=>{shipPhys.autoLevel=!shipPhys.autoLevel;toast(shipPhys.autoLevel?"AUTO-LEVEL STABILIZER ON":"FREE STUNT FLIGHT MODE");});
   if($("cpBtnLand"))$("cpBtnLand").addEventListener("click",()=>{if(state.flying)toggleFlight();});
   if($("cpBtnMap"))$("cpBtnMap").addEventListener("click",()=>openPanel("map","surface"));
+  if($("cpBtnLights"))$("cpBtnLights").addEventListener("click",()=>toggleHeadlights());
   if($("cpBtnCam"))$("cpBtnCam").addEventListener("click",()=>{shipPhys.camMode=(shipPhys.camMode+1)%SHIP_CAM_NAMES.length;toast(`FLIGHT CAMERA — ${SHIP_CAM_NAMES[shipPhys.camMode]}`);});
 
   /* ---------- projected flight HUD (canvas over the 3D view) ----------
@@ -3415,7 +3646,9 @@
   const scopeFov=()=>{const sc=curWeapon().aim?.scope;return sc?sc.levels[weaponState.zoomIdx%sc.levels.length]:HIP_FOV_FP;};
   function lookSensitivity(){
     const ws=weaponState,a=curWeapon().aim;
-    if(state.flying||!a)return 1;
+    if(state.flying)return 1;
+    if(gear.binoOn)return Math.max(0.08,binoFov()/HIP_FOV_FP); // smooth aiming even at 12x
+    if(!a)return 1;
     if(ws.scoped)return scopeFov()/HIP_FOV_FP; // keep the on-screen speed constant at every zoom level
     return 1+(a.sens-1)*ws.aimT;
   }
@@ -4763,7 +4996,7 @@
     const dis=c=>near&&c?"":"disabled";
     let h=`<div class="eyebrow">RANGER SURVEYOR / SHIP SYSTEMS</div><h2>RANGER SYSTEMS</h2>
       <p class="sub">${st} · ${near?(state.flying?"Aboard":"Docked at the ship"):"Out of range — return to the Ranger (within 14 m) to service it."}</p>
-      <div class="ship-bars">${bar("HULL",shipSys.hull,"hullc")}${bar("SHIELD",shipPhys.shields,"oxygen")}${bar("FUEL",shipSys.fuel,"fuelc")}${bar("SCANNER",scanner.battery,"scanc")}</div>`;
+      <div class="ship-bars">${bar("HULL",shipSys.hull,"hullc")}${bar("SHIELD",shipPhys.shields,"oxygen")}${bar("FUEL",shipSys.fuel,"fuelc")}${bar("SCANNER",scanner.battery,"scanc")}${bar("TORCH",gear.torchBatt,"thermal")}${bar("BINOC",gear.binoBatt,"scanc")}</div>`;
     if(shipSys.crashed)h+=`<p class="sub warn-note">Repair the hull to ${SHIP_SYS.flyHull}% to restore flight. Salvage Hull Plating from wrecks, stations and cargo pods.</p>`;
     h+=`<div class="modal-row"><div>Load Fuel Cell<small>+${SHIP_SYS.refuel}% fuel · ${inv["Fuel Cell"]||0} carried</small></div><div class="row-actions"><button data-ship="fuel" ${dis(inv["Fuel Cell"]>0&&shipSys.fuel<99.5)}>LOAD 1</button><button data-ship="fuelall" ${dis(inv["Fuel Cell"]>0&&shipSys.fuel<99.5)}>LOAD ALL</button></div></div>
       <div class="modal-row"><div>Repair Kit<small>+${SHIP_SYS.repairKit}% hull · ${inv["Repair Kit"]||0} carried</small></div><button data-ship="kit" ${dis(inv["Repair Kit"]>0&&shipSys.hull<99.5)}>REPAIR</button></div>
@@ -5218,7 +5451,7 @@
   window.addEventListener("keydown",e=>{
     if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;
     if(e.repeat||state.paused||state.dead)return;
-    if(e.code==="KeyN")toggleScanner();
+    if(e.code==="KeyN"&&!gear.binoOn)toggleScanner();
     if(e.code==="KeyK")openPanel("ship");
     if(e.code==="KeyG"&&state.flying)tryStationDock();
   });
@@ -6562,6 +6795,297 @@
     if(e.code==="KeyR"&&state.flying)toggleAutoDescent();
     if(e.code==="KeyY"&&!state.flying)useItem("Hazard Filter");
   });
+
+  /* ======================================================================
+     TACTICAL GEAR: Torch (L), Spaceship Headlights (P), & IGI Binoculars (B)
+     Battery-powered & automatically recharged aboard / near the Ranger ship.
+     ====================================================================== */
+  const BINO_ZOOMS = [
+    { label: "2X", fov: 0.46 },
+    { label: "4X", fov: 0.23 },
+    { label: "8X", fov: 0.115 },
+    { label: "12X", fov: 0.077 }
+  ];
+  const gear = {
+    torchOn: false, torchBatt: 100,
+    headlightsOn: false,
+    binoOn: false, binoBatt: 100, binoZoomIdx: 1, binoMode: 0, // 0: OPTIC, 1: NV, 2: THERMAL
+    torchLight: null, shipLight: null, beamCones: [],
+    binoCv: null, binoCtx: null, binoRange: 0, binoRangeT: 0
+  };
+  const binoFov = () => BINO_ZOOMS[gear.binoZoomIdx].fov;
+  function ensureTacticalLights(){
+    if(!scene)return;
+    if(!gear.torchLight){
+      // Babylon default falloff evaluates pow(cosAngle, exponent) with cutoff at cos(angle/2).
+      // pow(cos(1.55/2), 18) ≈ 0.002 -> completely seamless fade into darkness with ZERO hard circle edge!
+      const tl=new BABYLON.SpotLight("torch-spot",new BABYLON.Vector3(0,2,0),new BABYLON.Vector3(0,0,1),1.55,18.0,scene);
+      tl.diffuse=new BABYLON.Color3(1.0,0.95,0.84);
+      tl.specular=new BABYLON.Color3(0.45,0.42,0.38);
+      tl.range=130;
+      tl.intensity=0;
+      gear.torchLight=tl;
+    }
+    if(shipRoot&&!gear.shipLight){
+      // Invisible wide headlight spotlight only (no visible cone meshes!) — pow(cos(1.6/2), 12) ≈ 0.013 smooth edge
+      const sl=new BABYLON.SpotLight("ship-headlight",new BABYLON.Vector3(0,1.2,4.8),new BABYLON.Vector3(0,0,1),1.60,12.0,scene);
+      sl.diffuse=new BABYLON.Color3(0.96,0.97,1.0);
+      sl.specular=new BABYLON.Color3(0.5,0.55,0.62);
+      sl.range=300;
+      sl.intensity=0;
+      sl.parent=shipRoot;
+      gear.shipLight=sl;
+      gear.beamCones=[];
+    }
+  }
+  function toggleTorch(){
+    if(state.flying||state.dead||state.paused)return;
+    if(!gear.torchOn&&gear.torchBatt<=1){toast("TORCH BATTERY EMPTY — RECHARGE AT RANGER");return;}
+    gear.torchOn=!gear.torchOn;
+    toast(gear.torchOn?`TORCH ON · BATTERY ${Math.round(gear.torchBatt)}%`:"TORCH OFF");
+  }
+  function toggleHeadlights(){
+    if(!state.flying||state.dead||state.paused)return;
+    if(!gear.headlightsOn&&shipSys.fuel<=0){toast("NO SHIP POWER — LOAD FUEL CELLS [K]");return;}
+    gear.headlightsOn=!gear.headlightsOn;
+    toast(gear.headlightsOn?"SHIP HEADLIGHTS ON [P]":"SHIP HEADLIGHTS OFF");
+  }
+  function toggleBinoculars(forceState=null){
+    if(state.flying||state.dead||state.paused)return;
+    const next=forceState!==null?forceState:!gear.binoOn;
+    if(next&&gear.binoBatt<=1){toast("BINOCULARS BATTERY EMPTY — RECHARGE AT RANGER");return;}
+    gear.binoOn=next;
+    if(!next)gear.binoMode=0;
+    else gear.binoRangeT=0;
+    setPlayerBodyVisible(!next&&!camState.fpMode&&!weaponState.scoped);
+    toast(next?`BINOCULARS · ${BINO_ZOOMS[gear.binoZoomIdx].label} · ${Math.round(gear.binoBatt)}% BATT`:"BINOCULARS STOWED");
+    updateCamera(0);
+  }
+  function toggleBinoMode(m){
+    if(!gear.binoOn)return;
+    gear.binoMode=gear.binoMode===m?0:m;
+    const name=gear.binoMode===1?"NIGHT VISION ON":gear.binoMode===2?"THERMAL VISION ON":"STANDARD OPTICS";
+    toast(`BINOCULARS — ${name}`);
+  }
+  function cycleBinoZoom(dir){
+    gear.binoZoomIdx=clamp(gear.binoZoomIdx+dir,0,BINO_ZOOMS.length-1);
+    toast(`OPTICAL ZOOM — ${BINO_ZOOMS[gear.binoZoomIdx].label}`);
+  }
+  function computeBinoRange(){
+    const o=aimOrigin,d=aimDir;let best=2500;
+    for(const m of monsters){
+      if(m.dead||!m.root||m.root.isDisposed?.())continue;
+      const oc=monsterCenter(m).subtract(o),t=V3.Dot(oc,d);
+      if(t>2&&t<best&&oc.subtract(d.scale(t)).length()<Math.max(m.radius*1.4,1.8))best=t;
+    }
+    if(shipRoot){
+      const oc=shipRoot.position.subtract(o),t=V3.Dot(oc,d);
+      if(t>3&&t<best&&oc.subtract(d.scale(t)).length()<7.5)best=t;
+    }
+    for(const poi of pois){
+      const oc=poi.pos.subtract(o),t=V3.Dot(oc,d);
+      if(t>5&&t<best&&oc.subtract(d.scale(t)).length()<18)best=t;
+    }
+    const th=rayTerrain(o,d,best);
+    if(th>0&&th<best)best=th;
+    return best;
+  }
+  function drawBinocularsHUD(dt){
+    const cv=gear.binoCv||(gear.binoCv=$("binoCanvas"));if(!cv)return;
+    const ctx=gear.binoCtx||(gear.binoCtx=cv.getContext("2d"));
+    if(!gear.binoOn||state.flying){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);return;}
+    const dpr=Math.min(2,window.devicePixelRatio||1),W=cv.clientWidth,H=cv.clientHeight;
+    if(!W||!H)return;
+    if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);}
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+
+    // Refresh laser rangefinder ~8 Hz
+    gear.binoRangeT-=dt;
+    if(gear.binoRangeT<=0){gear.binoRangeT=0.12;gear.binoRange=computeBinoRange();}
+
+    const cx=W/2,cy=H/2;
+    const nv=gear.binoMode===1,th=gear.binoMode===2;
+    const G=th?"rgba(220,255,205,0.92)":nv?"rgba(155,255,120,0.95)":"rgba(138,242,102,0.88)";
+    const GD=th?"rgba(190,235,175,0.45)":nv?"rgba(110,220,90,0.52)":"rgba(110,210,82,0.42)";
+    const WARN="#ff6c50";
+
+    // Thermal Vision: draw live glowing heat-signature boxes & °C temperatures for warm targets!
+    if(th&&camera){
+      const view=camera.getViewMatrix(true),vp=view.multiply(camera.getProjectionMatrix(true)),port=new BABYLON.Viewport(0,0,W,H);
+      const proj=p=>{const v=V3.TransformCoordinates(p,view);if(v.z<1)return null;const q=V3.Project(p,BABYLON.Matrix.IdentityReadOnly,vp,port);return (q.x>W*0.08&&q.x<W*0.92&&q.y>H*0.08&&q.y<H*0.92)?{x:q.x,y:q.y,z:v.z}:null;};
+      const drawHeat=(pos,temp,label,rad=1.5)=>{
+        const q=proj(pos);if(!q)return;
+        const hot=temp>=200?"#fff2b2":temp>=50?"#ffad52":"#eaffcc";
+        const sz=clamp((rad*H*0.65)/Math.max(q.z,4),12,56);
+        ctx.save();
+        const rg=ctx.createRadialGradient(q.x,q.y,1,q.x,q.y,sz*0.85);
+        rg.addColorStop(0,temp>=200?"rgba(255,245,190,0.82)":temp>=50?"rgba(255,160,70,0.55)":"rgba(240,255,220,0.58)");
+        rg.addColorStop(1,"rgba(255,255,255,0)");
+        ctx.fillStyle=rg;ctx.beginPath();ctx.arc(q.x,q.y,sz*0.85,0,Math.PI*2);ctx.fill();
+        ctx.strokeStyle=hot;ctx.lineWidth=1;
+        ctx.strokeRect(q.x-sz*0.42,q.y-sz*0.42,sz*0.84,sz*0.84);
+        ctx.font="500 9px 'IBM Plex Mono',monospace";ctx.fillStyle=hot;ctx.textAlign="center";
+        ctx.fillText(`${temp}°C${label?` ${label}`:""}`,q.x,q.y-sz*0.42-5);
+        ctx.restore();
+      };
+      monsters.forEach(m=>{if(!m.dead&&m.root&&!m.root.isDisposed?.())drawHeat(monsterCenter(m),m.cfg.kind==="raider"?68:39,m.cfg.kind==="raider"?"SHIP":"BIO",m.radius*1.4);});
+      fauna.forEach(f=>{if(!f.isDisposed?.())drawHeat(f.position.add(new V3(0,0.8,0)),36,"FAUNA",1.0);});
+      if(shipRoot)drawHeat(shipRoot.position.add(new V3(0,1.2,0)),62,"RANGER",3.5);
+      pois.forEach(poi=>{
+        if(poi.kind==="wreck"||poi.kind==="cargo")drawHeat(poi.pos.add(new V3(0,1.5,0)),185,"SITE",2.8);
+      });
+    }
+
+    ctx.strokeStyle=G;ctx.fillStyle=G;ctx.lineWidth=1;
+    ctx.shadowColor="rgba(60,255,60,0.35)";ctx.shadowBlur=3;
+    ctx.font="500 10.5px 'IBM Plex Mono',monospace";
+
+    // Center optical crosshair + delicate mil-dot hairline cross (old-school Project IGI style)
+    ctx.beginPath();
+    ctx.moveTo(cx-68,cy);ctx.lineTo(cx-10,cy);
+    ctx.moveTo(cx+10,cy);ctx.lineTo(cx+68,cy);
+    ctx.moveTo(cx,cy-54);ctx.lineTo(cx,cy-10);
+    ctx.moveTo(cx,cy+10);ctx.lineTo(cx,cy+54);
+    ctx.stroke();
+    ctx.beginPath();ctx.arc(cx,cy,1.5,0,Math.PI*2);ctx.fill();
+    // Tiny stadia / mil-dot ticks along crosshair arms
+    ctx.strokeStyle=GD;
+    for(const o of [-56,-42,-28,-14,14,28,42,56]){
+      ctx.beginPath();ctx.moveTo(cx+o,cy-3);ctx.lineTo(cx+o,cy+3);ctx.stroke();
+    }
+    for(const o of [-42,-28,-14,14,28,42]){
+      ctx.beginPath();ctx.moveTo(cx-3,cy+o);ctx.lineTo(cx+3,cy+o);ctx.stroke();
+    }
+
+    // Horizontal Compass / Azimuth Scale (scrolling with viewing heading)
+    const hdg=((Math.round((camState.yaw*180/Math.PI)%360)+360)%360);
+    const card=["N","NE","E","SE","S","SW","W","NW"][Math.round(hdg/45)%8];
+    const hScaleY=H*0.20,hHalf=Math.min(200,W*0.18),pxPerDeg=5.2;
+    ctx.save();
+    ctx.beginPath();ctx.rect(cx-hHalf,hScaleY-22,hHalf*2,40);ctx.clip();
+    ctx.strokeStyle=GD;ctx.beginPath();ctx.moveTo(cx-hHalf,hScaleY+6);ctx.lineTo(cx+hHalf,hScaleY+6);ctx.stroke();
+    const startD=Math.floor((hdg-hHalf/pxPerDeg)/5)*5;
+    const endD=Math.ceil((hdg+hHalf/pxPerDeg)/5)*5;
+    ctx.textAlign="center";
+    for(let deg=startD;deg<=endD;deg+=5){
+      const x=cx+(deg-hdg)*pxPerDeg;
+      const d360=((deg%360)+360)%360;
+      const major=d360%45===0,med=d360%15===0;
+      ctx.strokeStyle=major?G:GD;
+      ctx.beginPath();ctx.moveTo(x,hScaleY+6);ctx.lineTo(x,hScaleY+(major?-5:med?-1:2));ctx.stroke();
+      if(major){
+        ctx.fillStyle=G;ctx.font="600 10px 'IBM Plex Mono',monospace";
+        ctx.fillText({0:"N",45:"NE",90:"E",135:"SE",180:"S",225:"SW",270:"W",315:"NW"}[d360]||`${d360}`,x,hScaleY-9);
+      }else if(med){
+        ctx.fillStyle=GD;ctx.font="400 8px 'IBM Plex Mono',monospace";
+        ctx.fillText(String(d360).padStart(3,"0"),x,hScaleY-8);
+      }
+    }
+    ctx.restore();
+    // Center caret + digital compass readout
+    ctx.fillStyle=G;
+    ctx.beginPath();ctx.moveTo(cx,hScaleY+7);ctx.lineTo(cx-4,hScaleY+13);ctx.lineTo(cx+4,hScaleY+13);ctx.closePath();ctx.fill();
+    ctx.font="600 11px 'IBM Plex Mono',monospace";ctx.textAlign="center";
+    ctx.fillText(`${String(hdg).padStart(3,"0")}° ${card}`,cx,hScaleY+27);
+
+    // Vertical Elevation Scale (right side of optical center)
+    const pitchDeg=Math.round(-camState.pitch*180/Math.PI);
+    const vScaleX=cx+Math.min(185,W*0.17),vHalf=Math.min(115,H*0.16),pxPerPitch=4.2;
+    ctx.save();
+    ctx.beginPath();ctx.rect(vScaleX-20,cy-vHalf,54,vHalf*2);ctx.clip();
+    ctx.strokeStyle=GD;ctx.beginPath();ctx.moveTo(vScaleX,cy-vHalf);ctx.lineTo(vScaleX,cy+vHalf);ctx.stroke();
+    ctx.textAlign="left";
+    for(let e=-60;e<=60;e+=5){
+      const y=cy+(pitchDeg-e)*pxPerPitch;
+      if(y<cy-vHalf||y>cy+vHalf)continue;
+      const major=e%15===0;
+      ctx.strokeStyle=major?G:GD;
+      ctx.beginPath();ctx.moveTo(vScaleX,y);ctx.lineTo(vScaleX+(major?9:5),y);ctx.stroke();
+      if(major){ctx.fillStyle=G;ctx.font="400 8.5px 'IBM Plex Mono',monospace";ctx.fillText(`${e>0?"+":""}${e}°`,vScaleX+12,y+3);}
+    }
+    ctx.restore();
+    ctx.fillStyle=G;
+    ctx.beginPath();ctx.moveTo(vScaleX-1,cy);ctx.lineTo(vScaleX-7,cy-3.5);ctx.lineTo(vScaleX-7,cy+3.5);ctx.closePath();ctx.fill();
+
+    // Minimal IGI optical telemetry blocks
+    const lx=cx-Math.min(220,W*0.20),rx=cx+Math.min(220,W*0.20);
+    // Rangefinder (bottom-center below crosshair)
+    ctx.textAlign="center";ctx.font="600 12px 'IBM Plex Mono',monospace";ctx.fillStyle=G;
+    const rngStr=gear.binoRange>=2450?"RNG >2400 M":`RNG ${Math.round(gear.binoRange)} M`;
+    ctx.fillText(rngStr,cx,H*0.74);
+    ctx.font="400 9px 'IBM Plex Mono',monospace";ctx.fillStyle=GD;
+    ctx.fillText(`MAG ${BINO_ZOOMS[gear.binoZoomIdx].label}`,cx,H*0.775);
+
+    // Battery (left side inside lens)
+    const lowB=gear.binoBatt<18;
+    ctx.textAlign="left";ctx.fillStyle=lowB?WARN:G;ctx.font="500 10px 'IBM Plex Mono',monospace";
+    ctx.fillText(`BATT ${Math.round(gear.binoBatt)}%`,lx,cy-22);
+    ctx.strokeStyle=lowB?WARN:GD;ctx.strokeRect(lx,cy-16,58,6);
+    ctx.fillStyle=lowB?WARN:G;ctx.fillRect(lx+1.5,cy-14.5,55*clamp(gear.binoBatt/100,0,1),3);
+    ctx.fillStyle=GD;ctx.font="400 8.5px 'IBM Plex Mono',monospace";
+    ctx.fillText(atShip()?"CHARGING":"FIELD",lx,cy+3);
+
+    // Night Vision & Thermal status indicators (bottom-left/right inside lenses)
+    ctx.font="500 9.5px 'IBM Plex Mono',monospace";
+    ctx.fillStyle=nv?G:GD;
+    ctx.fillText(`NV: ${nv?"ON ":"OFF"}`,lx,H*0.74);
+    ctx.fillStyle=th?G:GD;
+    ctx.fillText(`THM: ${th?"ON ":"OFF"}`,lx,H*0.772);
+    ctx.textAlign="right";ctx.fillStyle=GD;ctx.font="400 8.5px 'IBM Plex Mono',monospace";
+    ctx.fillText("[N] NV  [H] THERM",rx,H*0.74);
+    ctx.fillText("SCROLL ZOOM  [B] EXIT",rx,H*0.772);
+  }
+  function updateTacticalGear(dt){
+    ensureTacticalLights();
+    const near=atShip();
+    // Auto-recharge Torch & Binoculars while inside/near the Ranger ship
+    if(near){
+      if(!gear.torchOn||state.flying)gear.torchBatt=Math.min(100,gear.torchBatt+14*dt);
+      if(!gear.binoOn||state.flying)gear.binoBatt=Math.min(100,gear.binoBatt+12*dt);
+    }
+    // Torch (flashlight) update
+    const torchActive=gear.torchOn&&!state.flying&&!state.dead&&gear.torchBatt>0;
+    if(torchActive){
+      gear.torchBatt=Math.max(0,gear.torchBatt-1.35*dt);
+      if(gear.torchBatt<=0){gear.torchOn=false;toast("TORCH BATTERY DEPLETED — RECHARGE AT RANGER");}
+    }
+    if(gear.torchLight){
+      if(torchActive&&camera){
+        // Offset subtly forward & slightly right so the beam sweeps naturally across terrain without a centered ring
+        const fwd=aimDir;
+        gear.torchLight.position.set(
+          camera.position.x+fwd.z*0.28+fwd.x*0.35,
+          camera.position.y-0.12,
+          camera.position.z-fwd.x*0.28+fwd.z*0.35
+        );
+        gear.torchLight.direction.copyFrom(fwd);
+        const flicker=gear.torchBatt<15?(Math.sin(time*38)>-0.35?1:0.25):1;
+        gear.torchLight.intensity=5.0*flicker;
+      }else{
+        gear.torchLight.intensity=0;
+      }
+    }
+    // Spaceship headlights update (pure invisible spotlight — illuminates ground without any cone meshes)
+    const hlActive=gear.headlightsOn&&state.flying&&!state.dead&&shipSys.fuel>0;
+    if(hlActive){burnFuel(dt,0.035);}
+    else if(gear.headlightsOn&&shipSys.fuel<=0){gear.headlightsOn=false;toast("HEADLIGHTS OFF — NO FUEL");}
+    if(gear.shipLight){
+      gear.shipLight.intensity=hlActive?6.2:0;
+    }
+    // Binoculars battery & night/thermal ambient illumination boost
+    if(gear.binoOn&&!state.flying&&!state.dead){
+      const drain=gear.binoMode===2?1.45:gear.binoMode===1?1.1:0.35;
+      gear.binoBatt=Math.max(0,gear.binoBatt-drain*dt);
+      if(gear.binoBatt<=0){toggleBinoculars(false);toast("BINOCULARS BATTERY DEPLETED — RECHARGE AT RANGER");}
+      else if(hemi){
+        if(gear.binoMode===1)hemi.intensity=Math.max(hemi.intensity,1.55); // NV intensifies dark nights!
+        else if(gear.binoMode===2)hemi.intensity=Math.max(hemi.intensity,1.05);
+      }
+    }else if(gear.binoOn&&(state.flying||state.dead)){
+      gear.binoOn=false;gear.binoMode=0;
+    }
+    drawBinocularsHUD(dt);
+  }
 
   /* ======================================================================
      MOBILE / TOUCH — landscape phone play (tuned for ~915×412 CSS px, e.g. realme GT 6T)
