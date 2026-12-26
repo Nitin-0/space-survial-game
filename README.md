@@ -26,7 +26,7 @@ Then open `http://localhost:8000`.
 - **Advanced Spaceship Physics & Weapons (`Ranger Surveyor`)**:
   - 3D momentum, inertia, atmospheric/vacuum drag, auto-banking turns, and planet-specific gravity.
   - Afterburner **Boost** capacitor (`Shift + W`) with FOV speed rush and dynamic exhaust flares.
-  - Twin **Plasma Cannons** (`LMB`): alternating barrels converge on the reticle, bolts inherit ship velocity, hostiles near the reticle are **locked** with a **lead pip** (light aim assist when firing on it), guns gimbal up to ~24°, a **heat** arc around the reticle locks the guns out on overheat. Bolts splash on terrain and can mine mineral deposits from the air.
+  - Twin **Plasma Cannons** (`LMB`): alternating barrels converge on the reticle, bolts inherit ship velocity (`380 m/s`), **`TAB`** cycles/hard-locks hostile ships (raiders prioritized), holding **`RMB`** auto-locks and smoothly steers the ship onto the target's lead pip, hard-locked guns auto-track anywhere inside the ~35° gimbal cone, an edge-of-screen chevron tracks off-screen targets, and a **heat** arc around the reticle locks the guns out on overheat. Bolts splash on terrain and can mine mineral deposits from the air.
   - **Cockpit view**: slim canopy, frosted-glass dashboard (systems, radar, weapons / nav) and a projected HUD with a conformal pitch ladder, heading tape, flight-path marker and speed / altitude readouts; the view banks with the ship.
   - 4 Flight Camera views (`V`): **`CHASE`**, **`COCKPIT`**, **`NOSE`**, and **`WIDE`**.
   - Stabilizer toggle (`L`): **`STAB`** (auto-level) vs **`FREE`** stunt flight.

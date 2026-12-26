@@ -729,7 +729,7 @@
     shields: 100,
     // twin plasma cannons (see SHIP_GUNS)
     heat: 0, overheated: false, coolT: 0, barrel: 0, flashT: 0, gunKick: 0,
-    lock: null, lockT: 0, lead: null, assist: false, aimPoint: null, gimbaled: false
+    lock: null, hardLock: null, tracking: false, lockT: 0, lead: null, assist: false, aimPoint: null, gimbaled: false
   };
   const SHIP_CAM_NAMES = ["CHASE", "COCKPIT", "NOSE", "WIDE"];
   const plasmaBolts = [];
@@ -804,7 +804,9 @@
         targetFov=shipPhys.pulseTarget?1.16:shipPhys.boosting?1.08:shipPhys.camMode===1?0.96:0.86;
       }else{
         const yaw=shipYaw+camState.shipYawOffset;
-        const pitch=shipPhys.camMode===3?Math.max(0.24,camState.shipPitch):camState.shipPitch;
+        const basePitch=shipPhys.camMode===3?Math.max(0.24,camState.shipPitch):camState.shipPitch;
+        // While tracking a locked hostile in CHASE view, let camera pitch follow the ship's nose so overhead enemies stay framed
+        const pitch=shipPhys.tracking&&shipPhys.camMode===0?clamp(shipPitch+0.12,-0.75,0.75):basePitch;
         const r=shipPhys.camMode===3?25:camState.shipRadius;
         const hDist=Math.cos(pitch)*r;
         target=shipRoot.position.add(fwd.scale(4.5));
@@ -1178,6 +1180,7 @@
     if(!show){
       skyPlanets.forEach(sp=>{if(sp.beacon)sp.beacon.style.display="none";if(sp.haloMat)sp.haloMat.alpha=0.14;});
       lockedPlanetTarget=null;
+    shipPhys.hardLock=null;shipPhys.lock=null;shipPhys.lead=null;shipPhys.tracking=false;
       return;
     }
     const pitch=shipRoot.rotation.x,yaw=shipRoot.rotation.y;
@@ -1470,6 +1473,7 @@
     currentPlanet=p;state.planetIndex=index;state.visitedPlanets.add(p.id);
     rand=seeded(p.seed);
     lockedPlanetTarget=null;
+    shipPhys.hardLock=null;shipPhys.lock=null;shipPhys.lead=null;shipPhys.tracking=false;
     if(!keepFlying&&state.flying){
       state.flying=false;state.flightSpeed=0;
       $("flightHud").classList.remove("active");
@@ -1927,9 +1931,13 @@
   window.addEventListener("keydown",e=>{
     if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;
     keys[e.code]=true;
-    if(["Space","ArrowUp","ArrowDown"].includes(e.code))e.preventDefault();
+    if(["Space","ArrowUp","ArrowDown","Tab"].includes(e.code)&&(!e.code.startsWith("Tab")||state.flying))e.preventDefault();
     if(e.repeat)return;
     if((state.dead||state.paused)&&e.code!=="Escape")return; // only Escape (resume) works while paused or dead
+    if(e.code==="Tab"&&state.flying){cycleShipLock(false);return;}
+    if(e.code==="KeyZ"&&state.flying&&shipPhys.hardLock){
+      shipPhys.hardLock=null;shipPhys.tracking=false;toast("TARGET LOCK CLEARED");return;
+    }
     if(e.code==="KeyE"&&!state.flying)scanTarget();
     if(e.code==="KeyQ"&&!state.flying)toggleFirstPerson();
     if(e.code==="KeyF")toggleFlight();                       // board / auto-land / abort / disembark
@@ -1968,6 +1976,7 @@
     shipPhys.autoLanding=false;shipPhys.touchdownTimer=-1;
     shipPhys.vel.set(0,0,0);shipPhys.yawVel=0;shipPhys.pitchVel=0;shipPhys.rollVel=0;
     shipPhys.boosting=false;shipPhys.braking=false;
+    shipPhys.hardLock=null;shipPhys.lock=null;shipPhys.lead=null;shipPhys.tracking=false;
     parkShip(shipRoot.position.x,shipRoot.position.z,shipRoot.rotation.y);
     playerRoot.setEnabled(true);
     setPlayerBodyVisible(!camState.fpMode);
@@ -2034,14 +2043,47 @@
   }
   /* ---------- ship cannons ----------
      Alternating twin barrels converge on the reticle's aim point. Bolts inherit the ship's velocity.
-     A hostile near the reticle is locked; firing close to its lead pip (intercept point) gets a light aim assist.
-     The guns gimbal at most SHIP_GUNS.gimbal from the nose. Every shot adds heat; at 100 the guns lock out
-     until they have vented back to SHIP_GUNS.resume. */
-  const SHIP_GUNS={interval:0.085,speed:260,damage:20,splashR:3.2,splashK:0.35,impulse:900,
-    heat:3.3,cool:34,coolDelay:0.25,resume:35,gimbal:0.42,assist:0.055,lockCone:0.14,lockKeep:0.22,
-    range:900,life:3.2,spread:0.0022,
+     A hostile near the reticle is soft-locked; TAB (or RMB in flight) hard-locks hostile ships and cycles targets.
+     While hard-locked, the gimballed cannons auto-track the lead pip inside SHIP_GUNS.gimbal, and holding RMB
+     gently steers the ship's nose onto the target. Every shot adds heat; at 100 the guns lock out until cooled. */
+  const SHIP_GUNS={interval:0.085,speed:380,damage:20,splashR:3.2,splashK:0.35,impulse:900,
+    heat:3.0,cool:36,coolDelay:0.25,resume:35,gimbal:0.62,assist:0.22,lockCone:0.28,lockKeep:0.48,
+    range:1400,lockRange:1800,life:3.8,spread:0.0018,
     barrels:[new BABYLON.Vector3(-1.8,0.85,5.4),new BABYLON.Vector3(1.8,0.85,5.4)],
     bore:new BABYLON.Vector3(0,0.85,5.4)};
+  function getLockCandidates(){
+    if(!shipRoot)return[];
+    const sp=shipRoot.position,G=SHIP_GUNS;
+    const raiders=[],others=[];
+    for(const m of monsters){
+      if(m.dead||!m.root||m.root.isDisposed?.())continue;
+      const d=V3.Distance(monsterCenter(m),sp);
+      if(d<5||d>G.lockRange)continue;
+      if(m.cfg.kind==="raider")raiders.push({m,d});
+      else if(d<950)others.push({m,d});
+    }
+    raiders.sort((a,b)=>a.d-b.d);
+    others.sort((a,b)=>a.d-b.d);
+    return raiders.length?raiders:others;
+  }
+  function cycleShipLock(nearestOnly=false){
+    if(!state.flying||!shipRoot)return null;
+    const list=getLockCandidates();
+    if(!list.length){
+      shipPhys.hardLock=null;shipPhys.tracking=false;
+      if(!nearestOnly)toast("NO HOSTILE SHIPS IN RANGE");
+      return null;
+    }
+    let idx=0;
+    if(!nearestOnly&&shipPhys.hardLock){
+      const cur=list.findIndex(x=>x.m===shipPhys.hardLock);
+      if(cur>=0)idx=(cur+1)%list.length;
+    }
+    const pick=list[idx];
+    shipPhys.hardLock=pick.m;shipPhys.lock=pick.m;shipPhys.lockT=0;
+    toast(`LOCKED — ${pick.m.cfg.name.toUpperCase()} (${Math.round(pick.d)} M)`);
+    return pick.m;
+  }
   let boltBase=null,shipFlashes=null;
   const shipForward=()=>{const p=shipRoot.rotation.x,y=shipRoot.rotation.y;
     return new BABYLON.Vector3(Math.sin(y)*Math.cos(p),-Math.sin(p),Math.cos(y)*Math.cos(p)).normalize();};
@@ -2112,35 +2154,48 @@
   }
   // Per frame while flying (after the camera moved): target lock, lead, aim point and gimbal limit.
   function updateShipAim(dt){
-    if(!state.flying||!shipRoot){shipPhys.lock=null;shipPhys.lead=null;shipPhys.aimPoint=null;return;}
+    if(!state.flying||!shipRoot){shipPhys.lock=null;shipPhys.hardLock=null;shipPhys.tracking=false;shipPhys.lead=null;shipPhys.aimPoint=null;return;}
     const G=SHIP_GUNS,fwd=shipForward();
     const S=BABYLON.Vector3.TransformCoordinates(G.bore,shipRoot.computeWorldMatrix(true));
     // Aim ray: the view in the cockpit/nose cameras (free-look aims, within the gimbal); the ship's boresight in chase views
     const fromView=shipPhys.camMode===1||shipPhys.camMode===2;
     const o=fromView?aimOrigin:S,d=fromView?aimDir:fwd;
-    // Lock: the live hostile closest to the aim ray (the current lock is kept within a wider cone)
-    const prev=shipPhys.lock;let lock=null,best=Infinity;
-    for(const m of monsters){
-      if(m.dead)continue;
-      const v=monsterCenter(m).subtract(o),dist=v.length();
-      if(dist<5||dist>G.range)continue;
-      const ang=Math.acos(clamp(V3.Dot(v.scaleInPlace(1/dist),d),-1,1));
-      const cone=m===prev?G.lockKeep:G.lockCone,score=ang-(m===prev?0.05:0);
-      if(ang<cone&&score<best){best=score;lock=m;}
+    // Validate existing hard-lock
+    if(shipPhys.hardLock&&(shipPhys.hardLock.dead||shipPhys.hardLock.root?.isDisposed?.()||V3.Distance(monsterCenter(shipPhys.hardLock),S)>G.lockRange*1.25)){
+      shipPhys.hardLock=null;shipPhys.tracking=false;
+    }
+    // Holding RMB in flight auto-locks the nearest hostile ship so RMB = lock & track target
+    const wantsTrack=weaponState.aimHeld&&!shipSys.crashing&&!shipPhys.autoLanding&&!shipPhys.pulseTarget&&panelOpen()===false;
+    if(wantsTrack&&!shipPhys.hardLock)cycleShipLock(true);
+    // Lock: manual hard-lock always wins; otherwise soft-lock prefers hostile raiders closest to the aim ray
+    const prev=shipPhys.lock;let lock=shipPhys.hardLock,best=Infinity;
+    if(!lock){
+      for(const m of monsters){
+        if(m.dead||!m.root||m.root.isDisposed?.())continue;
+        const v=monsterCenter(m).subtract(o),dist=v.length();
+        if(dist<5||dist>G.range)continue;
+        const ang=Math.acos(clamp(V3.Dot(v.scaleInPlace(1/dist),d),-1,1));
+        const cone=m===prev?G.lockKeep:G.lockCone;
+        const isRaider=m.cfg.kind==="raider";
+        const score=ang-(m===prev?0.06:0)-(isRaider?0.12:0);
+        if(ang<cone&&score<best){best=score;lock=m;}
+      }
     }
     if(lock!==prev)shipPhys.lockT=0;
     shipPhys.lock=lock;shipPhys.lockT=Math.min(1,shipPhys.lockT+dt*4);
+    shipPhys.tracking=!!(wantsTrack&&lock);
     // Aim point: terrain under the ray, or 420 m out
     const hit=rayTerrain(o,d,G.range);
     let aim=o.add(d.scale(hit>0?hit:420));
     shipPhys.lead=null;shipPhys.assist=false;
     if(lock){
-      const lp=interceptPoint(S,monsterCenter(lock),lock.vel);
-      if(lp){
-        shipPhys.lead=lp;
-        const ld=lp.subtract(o).normalize();
-        if(Math.acos(clamp(V3.Dot(ld,d),-1,1))<G.assist){aim=lp;shipPhys.assist=true;}
-      }
+      const lp=interceptPoint(S,monsterCenter(lock),lock.vel)||monsterCenter(lock);
+      shipPhys.lead=lp;
+      const ld=lp.subtract(o).normalize();
+      const angToLead=Math.acos(clamp(V3.Dot(ld,d),-1,1));
+      const hardLocked=lock===shipPhys.hardLock;
+      // Hard-locked targets auto-track anywhere inside the gimbal cone; soft-locked within G.assist
+      if(hardLocked||angToLead<G.assist){aim=lp;shipPhys.assist=true;}
     }
     // Gimbal limit relative to the nose
     let gd=aim.subtract(S);const gl=Math.max(gd.length(),1e-6);gd.scaleInPlace(1/gl);
@@ -2186,7 +2241,8 @@
       for(const m of monsters){
         if(m.dead)continue;
         const h=segClosest(b.pos,next,monsterCenter(m));
-        if(h.d<m.radius+0.5){
+        const hitPad=m.cfg.kind==="raider"?2.2:0.6;
+        if(h.d<m.radius+hitPad){
           damageMonster(m,G.damage,b.vel.normalizeToNew().scale(G.impulse));
           boltImpact(h.p,false);done=true;break;
         }
@@ -2281,7 +2337,21 @@
       shipPhys.rollVel*=angDamp;
 
       shipRoot.rotation.y+=shipPhys.yawVel*dt;
-      if(shipPhys.autoLevel){
+      // RMB target-tracking pursuit: gently steer the ship's nose onto the locked hostile's lead point
+      const trackM=shipPhys.tracking&&shipPhys.lock&&!shipPhys.lock.dead?shipPhys.lock:null;
+      if(trackM&&!yawInput&&!pitchInput){
+        const aimPt=shipPhys.lead||monsterCenter(trackM);
+        const toT=aimPt.subtract(shipRoot.position);
+        const distT=Math.max(toT.length(),1e-3);
+        const dirT=toT.scale(1/distT);
+        const wantYaw=Math.atan2(dirT.x,dirT.z);
+        const wantPitch=clamp(-Math.asin(clamp(dirT.y,-0.92,0.92)),-0.85,0.85);
+        const dYaw=angleDelta(shipRoot.rotation.y,wantYaw);
+        const k=Math.min(1,dt*4.2);
+        shipRoot.rotation.y+=dYaw*k;
+        shipRoot.rotation.x=BABYLON.Scalar.Lerp(shipRoot.rotation.x,wantPitch,k);
+        shipRoot.rotation.z=BABYLON.Scalar.Lerp(shipRoot.rotation.z,clamp(-dYaw*0.65,-0.5,0.5),Math.min(1,dt*4.5));
+      }else if(shipPhys.autoLevel){
         shipRoot.rotation.x=Math.max(-0.85,Math.min(0.85,shipRoot.rotation.x+shipPhys.pitchVel*dt));
         const targetBank=-yawInput*0.42;
         shipRoot.rotation.z=BABYLON.Scalar.Lerp(shipRoot.rotation.z+shipPhys.rollVel*dt,targetBank,Math.min(1,dt*3.5));
@@ -3041,7 +3111,7 @@
     ctx.lineCap="round";ctx.lineJoin="round";
     ctx.shadowColor="rgba(0,0,0,0.45)";ctx.shadowBlur=3; // legibility over bright sky, not a glow
     if(shipPhys.camMode===1)drawCockpitHUD(ctx,W,H,P);
-    drawGunHUD(ctx,W,H,P,focal);
+    drawGunHUD(ctx,W,H,P,focal,view);
   }
   function hudText(ctx,txt,x,y,size,color,align="center",weight=500){
     ctx.font=`${weight} ${size}px 'Barlow Condensed',sans-serif`;ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline="middle";ctx.fillText(txt,x,y);
@@ -3110,17 +3180,17 @@
     hudText(ctx,String(Math.round(alt)),ax+58,by+1,19,HUD_C,"right",600);
     const vs=shipPhys.vel.y;hudText(ctx,`${vs>=0?"▲":"▼"} ${Math.abs(vs).toFixed(1)} M/S`,ax+66,by+27,10,HUD_DIM,"right");
   }
-  function drawGunHUD(ctx,W,H,P,focal){
+  function drawGunHUD(ctx,W,H,P,focal,view){
     const G=SHIP_GUNS,heat=shipPhys.heat/100,over=shipPhys.overheated;
     const rp=shipPhys.aimPoint?P(shipPhys.aimPoint):null;
     const rx=rp?rp.x:W/2,ry=rp?rp.y:H/2;
     // Reticle: four arcs + centre dot (dashed while the guns are at their gimbal limit)
     const hit=hitFlashT>0;
-    ctx.strokeStyle=over?HUD_CRIT:HUD_C;ctx.lineWidth=1.5;
+    ctx.strokeStyle=over?HUD_CRIT:shipPhys.assist?HUD_WARN:HUD_C;ctx.lineWidth=1.5;
     if(shipPhys.gimbaled)ctx.setLineDash([3,4]);
     for(let k=0;k<4;k++){const a0=k*Math.PI/2+0.32,a1=(k+1)*Math.PI/2-0.32;ctx.beginPath();ctx.arc(rx,ry,13,a0,a1);ctx.stroke();}
     ctx.setLineDash([]);
-    ctx.fillStyle=over?HUD_CRIT:HUD_C;ctx.beginPath();ctx.arc(rx,ry,1.6,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle=over?HUD_CRIT:shipPhys.assist?HUD_WARN:HUD_C;ctx.beginPath();ctx.arc(rx,ry,1.6,0,Math.PI*2);ctx.fill();
     // Heat arc: 270° sweep opening downward
     const a0=Math.PI*0.75,sweep=Math.PI*1.5;
     ctx.lineWidth=2;ctx.strokeStyle="rgba(226,240,245,0.16)";ctx.beginPath();ctx.arc(rx,ry,21,a0,a0+sweep);ctx.stroke();
@@ -3130,35 +3200,56 @@
       ctx.beginPath();ctx.arc(rx,ry,21,a0,a0+sweep*heat);ctx.stroke();
     }
     if(over)hudText(ctx,"OVERHEAT",rx,ry+36,12,HUD_CRIT,"center",600);
+    else if(shipPhys.assist)hudText(ctx,shipPhys.tracking?"TRACKING":"AUTO-TRACK",rx,ry+36,10,HUD_WARN,"center",600);
     // Hit ticks
     if(hit){
       ctx.strokeStyle="rgba(255,255,255,0.95)";ctx.lineWidth=2;
       for(let k=0;k<4;k++){const a=Math.PI/4+k*Math.PI/2;ctx.beginPath();ctx.moveTo(rx+Math.cos(a)*6,ry+Math.sin(a)*6);ctx.lineTo(rx+Math.cos(a)*11,ry+Math.sin(a)*11);ctx.stroke();}
     }
-    // Target lock brackets + lead pip
+    // Target lock brackets + lead pip + off-screen directional pointer
     const m=shipPhys.lock;
     if(m&&!m.dead){
-      const c=P(monsterCenter(m));
-      if(c){
-        const t=shipPhys.lockT,size=clamp(m.radius*2.4*focal/c.z,26,140)*(1+(1-t)*0.6),h=size/2,l=Math.max(7,size*0.22);
-        ctx.strokeStyle=HUD_CRIT;ctx.lineWidth=1.6;ctx.globalAlpha=0.35+0.65*t;
+      const mc=monsterCenter(m);
+      const dist=Math.round(V3.Distance(mc,shipRoot.position));
+      const hard=m===shipPhys.hardLock;
+      const col=hard?(shipPhys.tracking?HUD_WARN:HUD_CRIT):HUD_CRIT;
+      const c=P(mc);
+      const onScreen=c&&c.x>28&&c.x<W-28&&c.y>28&&c.y<H-28;
+      if(onScreen){
+        const t=shipPhys.lockT,size=clamp(m.radius*2.6*focal/c.z,30,148)*(1+(1-t)*0.55),h=size/2,l=Math.max(8,size*0.24);
+        ctx.strokeStyle=col;ctx.lineWidth=hard?2.1:1.6;ctx.globalAlpha=0.35+0.65*t;
         ctx.beginPath();
         for(const [sx,sy] of [[-1,-1],[1,-1],[1,1],[-1,1]]){ctx.moveTo(c.x+sx*h,c.y+sy*(h-l));ctx.lineTo(c.x+sx*h,c.y+sy*h);ctx.lineTo(c.x+sx*(h-l),c.y+sy*h);}
         ctx.stroke();ctx.globalAlpha=1;
-        const dist=Math.round(V3.Distance(monsterCenter(m),shipRoot.position));
-        // name + health above the brackets, range below
-        const bw=Math.max(size,64),hp=clamp(m.hp/m.maxHp,0,1);
-        hudText(ctx,m.cfg.name.toUpperCase(),c.x,c.y-h-19,12,HUD_CRIT,"center",600);
-        ctx.fillStyle="rgba(226,240,245,0.18)";ctx.fillRect(c.x-bw/2,c.y-h-9,bw,2);
-        ctx.fillStyle=HUD_CRIT;ctx.fillRect(c.x-bw/2,c.y-h-9,bw*hp,2);
+        const bw=Math.max(size,72),hp=clamp(m.hp/m.maxHp,0,1);
+        const tag=hard?(shipPhys.tracking?"LOCKED · TRACKING":"LOCKED"):m.cfg.name.toUpperCase();
+        hudText(ctx,hard?`${m.cfg.name.toUpperCase()}  [${tag}]`:tag,c.x,c.y-h-20,11.5,col,"center",600);
+        ctx.fillStyle="rgba(226,240,245,0.2)";ctx.fillRect(c.x-bw/2,c.y-h-9,bw,2.5);
+        ctx.fillStyle=col;ctx.fillRect(c.x-bw/2,c.y-h-9,bw*hp,2.5);
         hudText(ctx,`${dist} M`,c.x,c.y+h+12,12,HUD_C,"center");
         const lp=shipPhys.lead?P(shipPhys.lead):null;
         if(lp){
           ctx.strokeStyle=HUD_DIM;ctx.lineWidth=1;ctx.setLineDash([3,4]);
-          ctx.beginPath();ctx.moveTo(c.x,c.y);ctx.lineTo(lp.x,lp.y);ctx.stroke();ctx.setLineDash([]);
-          ctx.beginPath();ctx.moveTo(lp.x,lp.y-6);ctx.lineTo(lp.x+6,lp.y);ctx.lineTo(lp.x,lp.y+6);ctx.lineTo(lp.x-6,lp.y);ctx.closePath();
-          if(shipPhys.assist){ctx.fillStyle=HUD_CRIT;ctx.fill();}else{ctx.strokeStyle=HUD_CRIT;ctx.lineWidth=1.5;ctx.stroke();}
+          ctx.beginPath();ctx.moveTo(c.x,c.y);ctx.lineTo(lp.x,lp.y);ctx.stroke();
+          if(shipPhys.assist){ctx.beginPath();ctx.moveTo(rx,ry);ctx.lineTo(lp.x,lp.y);ctx.stroke();}
+          ctx.setLineDash([]);
+          ctx.beginPath();ctx.moveTo(lp.x,lp.y-7);ctx.lineTo(lp.x+7,lp.y);ctx.lineTo(lp.x,lp.y+7);ctx.lineTo(lp.x-7,lp.y);ctx.closePath();
+          if(shipPhys.assist){ctx.fillStyle=col;ctx.fill();}else{ctx.strokeStyle=col;ctx.lineWidth=1.6;ctx.stroke();}
         }
+      }else if(view){
+        // Off-screen target chevron: guides you straight back to the locked ship even when it's behind you
+        const vs=V3.TransformCoordinates(mc,view);
+        let dx=vs.x,dy=-vs.y;
+        if(Math.hypot(dx,dy)<1e-3){dx=1;dy=0;}
+        const ang=Math.atan2(dy,dx);
+        const ex=W/2+Math.cos(ang)*(W*0.41),ey=H/2+Math.sin(ang)*(H*0.36);
+        ctx.save();ctx.translate(ex,ey);ctx.rotate(ang);
+        ctx.fillStyle=col;ctx.strokeStyle="rgba(0,0,0,0.5)";ctx.lineWidth=1.2;
+        ctx.beginPath();ctx.moveTo(13,0);ctx.lineTo(-8,-8);ctx.lineTo(-4,0);ctx.lineTo(-8,8);ctx.closePath();
+        ctx.fill();ctx.stroke();ctx.restore();
+        const lx=clamp(ex-Math.cos(ang)*38,64,W-64),ly=clamp(ey-Math.sin(ang)*24,46,H-46);
+        hudText(ctx,`${m.cfg.name.toUpperCase()}`,lx,ly-7,10,col,"center",600);
+        hudText(ctx,`${dist} M · ${shipPhys.tracking?"TRACKING":"HOLD RMB"}`,lx,ly+7,9.5,HUD_C,"center");
       }
     }
   }
