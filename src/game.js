@@ -15,9 +15,42 @@
   const FLIGHT_BOUND = MAP_HALF - 120;
   const TERRAIN_RES = 300; // grid cells per side (~17 m spacing: crisp enough for plateau cliffs)
   const G0 = 9.81;
+  const STAR_SYSTEMS = [
+    {
+      id: "lysara", name: "LYSARA", sector: "SECTOR 07", starType: "G2V YELLOW STAR",
+      desc: "Home survey system lit by a steady golden-yellow main-sequence star.",
+      sunTint: [0.32, 0.18, 0.04], sunScale: 1.0,
+      corona: [{ d: 1200, c: [1.0, 0.72, 0.28], a: 0.38 }, { d: 1680, c: [1.0, 0.48, 0.14], a: 0.20 }, { d: 2320, c: [1.0, 0.36, 0.10], a: 0.09 }],
+      mapGrad: ["#fff7d6", "#ffd27a", "rgba(255,150,50,0)"], uiColor: "#ffd27a",
+      mapX: 0.19, mapY: 0.63,
+      ly: { lysara: 0, veyra: 42, nyx: 85 }
+    },
+    {
+      id: "veyra", name: "VEYRA", sector: "SECTOR 12", starType: "M1V RED DWARF",
+      desc: "Harsh inner frontier bathed in deep amber light — arid canyons, acid basins, and a cratered moon.",
+      sunTint: [0.42, 0.11, 0.02], sunScale: 0.88,
+      corona: [{ d: 1140, c: [1.0, 0.46, 0.18], a: 0.44 }, { d: 1580, c: [0.92, 0.24, 0.08], a: 0.24 }, { d: 2150, c: [0.72, 0.12, 0.05], a: 0.11 }],
+      mapGrad: ["#ffe0c4", "#ff7e42", "rgba(210,70,25,0)"], uiColor: "#ff8a4d",
+      mapX: 0.51, mapY: 0.29,
+      ly: { lysara: 42, veyra: 0, nyx: 58 }
+    },
+    {
+      id: "nyx", name: "NYX", sector: "SECTOR 19", starType: "B3V BLUE GIANT",
+      desc: "Remote high-energy star system of violet highlands, ringed cryo-storms, and volcanic obsidian glass.",
+      sunTint: [0.12, 0.24, 0.45], sunScale: 1.22,
+      corona: [{ d: 1320, c: [0.72, 0.90, 1.0], a: 0.42 }, { d: 1860, c: [0.38, 0.68, 1.0], a: 0.24 }, { d: 2580, c: [0.22, 0.44, 0.95], a: 0.12 }],
+      mapGrad: ["#f0faff", "#78c8ff", "rgba(60,130,255,0)"], uiColor: "#7ec8ff",
+      mapX: 0.81, mapY: 0.59,
+      ly: { lysara: 85, veyra: 58, nyx: 0 }
+    }
+  ];
+  const systemById = (id) => STAR_SYSTEMS.find(s => s.id === id) || STAR_SYSTEMS[0];
+  const systemDistanceLY = (a, b) => (systemById(a).ly || {})[b] ?? 0;
+  const HYPERJUMP_FUEL = 40;
+  const HYPERJUMP_CORES = 1;
   const PLANETS = [
     {
-      id: "lysara", name: "LYSARA-4", sector: "SECTOR 07 / LYSARA",
+      id: "lysara", systemId: "lysara", texStyle: "grass", name: "LYSARA-4", sector: "SECTOR 07 / LYSARA",
       type: "TEMPERATE • FUNGAL HIGHLANDS",
       desc: "Vast emerald mountains, mossy valleys, ancient canopy trees, and cyan ferrite veins.",
       gravity: "0.82 G", atmosphere: "O₂ / N₂", weather: "CLEAR",
@@ -51,7 +84,7 @@
       ]
     },
     {
-      id: "ignis", name: "IGNIS-7", sector: "SECTOR 07 / IGNIS",
+      id: "ignis", systemId: "lysara", texStyle: "volcanic", name: "IGNIS-7", sector: "SECTOR 07 / IGNIS",
       type: "VOLCANIC • BASALT CALDERA",
       desc: "Towering volcanic ridges, charred ironwood, lava basins, and molten pyrite.",
       gravity: "1.14 G", atmosphere: "CO₂ / SO₂", weather: "ASHFALL",
@@ -85,7 +118,7 @@
       ]
     },
     {
-      id: "glacies", name: "GLACIES-2", sector: "SECTOR 07 / GLACIES",
+      id: "glacies", systemId: "lysara", texStyle: "snow", name: "GLACIES-2", sector: "SECTOR 07 / GLACIES",
       type: "FROZEN • GLACIAL TUNDRA",
       desc: "Vast snowfields, towering glacial peaks, frosted pines, frozen lakes, and cryo quartz.",
       gravity: "0.68 G", atmosphere: "N₂ / Ar", weather: "FROST",
@@ -117,6 +150,212 @@
           hp: 35, speed: 9, damage: 7, mass: 22, radius: 0.8, aggro: 50, hover: 4,
           anims: { idle: "Flying_Idle", walk: "Flying_Idle", run: "Fast_Flying", attack: "Headbutt", death: "Death", hit: "HitReact" } }
       ]
+    },
+    /* ================= VEYRA SYSTEM (M1V RED DWARF · 42 LY) ================= */
+    {
+      id: "sahar", systemId: "veyra", texStyle: "desert", name: "SAHAR-3", sector: "SECTOR 12 / SAHAR",
+      type: "ARID • CANYON BADLANDS",
+      desc: "Sun-scorched ochre canyons, wind-carved sandstone mesas, dust gales, and amber dunes.",
+      gravity: "0.94 G", atmosphere: "CO₂ / N₂", weather: "DUST",
+      seed: 3107,
+      clearColor: "#8f6741", fogColor: "#9c7047", fogDensity: 0.0014,
+      hemiIntensity: 0.88, hemiGround: "#543822", sunColor: "#ffcca0", sunIntensity: 1.35,
+      skyTop: "#361e12", skyMid: "#7d4a28", skyHorizon: "#c9945d",
+      starColor: "#ffb86c",
+      ground: "#9c734b", rock: "#7a5337",
+      crystal: "#f2c16b", crystalEmissive: "#a86b1a",
+      floraColor: "#8c7a49", floraEmissive: "#3b3016",
+      bloomColor: "#e6a863", bloomEmissive: "#945b22",
+      creature: "#c9a578",
+      floraName: "Dune Scrub", mineralName: "Sunstone Vein", faunaName: "Sand Strider",
+      planetTex: TEX_BASE + "2k_saturn.jpg",
+      ring: false,
+      heightFn: (x, z) => {
+        const flat = Math.min(1, Math.hypot(x, z) / 85);
+        const dunes = Math.sin(x * .0075 + Math.cos(z * .004) * 1.4) * 14 + Math.cos(z * .009) * 10 + Math.sin(x * .028) * 1.8;
+        const mesas = Math.max(0, Math.sin(x * .0024) * Math.cos(z * .0022)) * 42;
+        return (dunes + mesas) * (0.2 + flat * 0.8);
+      },
+      survival: { o2Drain: 0.24, thermalDrain: 0.34, hazard: "HEAT" },
+      monsters: [
+        { kind: "ground", name: "Dune Raptor", url: DINO_BASE + "Velociraptor.glb", height: 2.0, yaw: 0, tint: "#b88a54",
+          hp: 90, speed: 9.2, damage: 13, mass: 98, radius: 1.1, aggro: 56, leap: true,
+          anims: { idle: "Idle", walk: "Walk", run: "Run", attack: "Attack", death: "Death", jump: "Jump" } },
+        { kind: "flyer", name: "Sirocco Drone", url: SPACE_BASE + "Enemy_Small-transformed.glb", height: 1.5, yaw: 0, tint: "#e0aa64",
+          hp: 50, speed: 7.8, damage: 9, mass: 32, radius: 0.9, aggro: 48, hover: 4.5,
+          anims: { idle: "Flying_Idle", walk: "Flying_Idle", run: "Fast_Flying", attack: "Headbutt", death: "Death", hit: "HitReact" } }
+      ]
+    },
+    {
+      id: "kora", systemId: "veyra", texStyle: "toxic", name: "KORA-9", sector: "SECTOR 12 / KORA",
+      type: "TOXIC • ACID HIGH-G PLAINS",
+      desc: "Crushing gravity, chartreuse sulfur mists, boiling acid pools, and corroded iron spires.",
+      gravity: "1.36 G", atmosphere: "SO₂ / Cl₂", weather: "ACID",
+      seed: 5829,
+      clearColor: "#59632c", fogColor: "#6e7a34", fogDensity: 0.00185,
+      hemiIntensity: 0.78, hemiGround: "#333818", sunColor: "#d9e07e", sunIntensity: 1.15,
+      skyTop: "#1c240c", skyMid: "#47521d", skyHorizon: "#9aa34b",
+      starColor: "#c8eb59",
+      ground: "#696e3a", rock: "#4b4f32",
+      crystal: "#c8f254", crystalEmissive: "#6b9914",
+      floraColor: "#78853a", floraEmissive: "#354012",
+      bloomColor: "#dce868", bloomEmissive: "#7c8c18",
+      creature: "#99a356",
+      floraName: "Acid Reed", mineralName: "Sulfur Node", faunaName: "Bile Walker",
+      planetTex: TEX_BASE + "2k_venus_surface.jpg",
+      ring: false, basin: "acid", basinLevel: -9.8,
+      heightFn: (x, z) => {
+        const flat = Math.min(1, Math.hypot(x, z) / 85);
+        const swell = Math.sin(x * .0105) * 13 + Math.cos(z * .0102) * 12 + Math.sin((x + z) * .006) * 11;
+        const crater = -Math.max(0, Math.cos(x * .0032) * Math.sin(z * .0031)) * 18;
+        return (swell + crater) * (0.2 + flat * 0.8);
+      },
+      survival: { o2Drain: 0.36, thermalDrain: 0.24, hazard: "TOXIC" },
+      monsters: [
+        { kind: "ground", name: "Acid Hulk", url: SPACE_BASE + "Enemy_Large-transformed.glb", height: 3.0, yaw: 0, tint: "#8ca63f",
+          hp: 185, speed: 5.0, damage: 22, mass: 290, radius: 1.5, aggro: 52, leap: false,
+          anims: { idle: "Idle", walk: "Walk", run: "Run", attack: "Punch", death: "Death", hit: "HitReact", jump: "Jump" } },
+        { kind: "flyer", name: "Spore Hornet", url: SPACE_BASE + "Enemy_Flying-transformed.glb", height: 1.7, yaw: 0, tint: "#c5ed52",
+          hp: 58, speed: 8.2, damage: 11, mass: 36, radius: 1.0, aggro: 52, hover: 5.2,
+          anims: { idle: "Flying_Idle", walk: "Flying_Idle", run: "Fast_Flying", attack: "Headbutt", death: "Death", hit: "HitReact" } }
+      ]
+    },
+    {
+      id: "vespa", systemId: "veyra", texStyle: "barren", name: "VESPA-1", sector: "SECTOR 12 / VESPA",
+      type: "BARREN • CRATERED MOON",
+      desc: "Silent airless regolith scarred by ancient impacts under a blazing red-dwarf star.",
+      gravity: "0.38 G", atmosphere: "TRACE Ar", weather: "VACUUM",
+      seed: 1943,
+      clearColor: "#1a1d24", fogColor: "#252933", fogDensity: 0.00075,
+      hemiIntensity: 0.68, hemiGround: "#1c1d22", sunColor: "#ffd8c2", sunIntensity: 1.48,
+      skyTop: "#05060a", skyMid: "#0d1017", skyHorizon: "#2a2e38",
+      starColor: "#d0d7e3",
+      ground: "#6e7178", rock: "#4f5259",
+      crystal: "#9cd1ff", crystalEmissive: "#3b6da3",
+      floraColor: "#636870", floraEmissive: "#22262e",
+      bloomColor: "#b8c0cc", bloomEmissive: "#555d69",
+      creature: "#989da6",
+      floraName: "Basalt Spire", mineralName: "Iridium Ore", faunaName: "Moon Crawler",
+      planetTex: TEX_BASE + "2k_moon.jpg",
+      ring: false,
+      heightFn: (x, z) => {
+        const flat = Math.min(1, Math.hypot(x, z) / 85);
+        const crat = Math.abs(Math.sin(x * .0055) * Math.cos(z * .0058)) * 22 - 8;
+        const rim = Math.sin(x * .014) * 7 + Math.cos(z * .015) * 6 + Math.sin(x * .038) * 1.6;
+        return (crat + rim) * (0.2 + flat * 0.8);
+      },
+      survival: { o2Drain: 0.44, thermalDrain: 0.28, hazard: "VACUUM" },
+      monsters: [
+        { kind: "ground", name: "Regolith Stalker", url: DINO_BASE + "Velociraptor.glb", height: 1.85, yaw: 0, tint: "#8c929c",
+          hp: 82, speed: 9.8, damage: 11, mass: 70, radius: 1.05, aggro: 58, leap: true,
+          anims: { idle: "Idle", walk: "Walk", run: "Run", attack: "Attack", death: "Death", jump: "Jump" } },
+        { kind: "flyer", name: "Null Skimmer", url: SPACE_BASE + "Enemy_ExtraSmall-transformed.glb", height: 1.35, yaw: 0, tint: "#b0c4db",
+          hp: 40, speed: 9.5, damage: 8, mass: 20, radius: 0.85, aggro: 52, hover: 4.5,
+          anims: { idle: "Flying_Idle", walk: "Flying_Idle", run: "Fast_Flying", attack: "Headbutt", death: "Death", hit: "HitReact" } }
+      ]
+    },
+    /* ================= NYX SYSTEM (B3V BLUE GIANT · 85 LY) ================= */
+    {
+      id: "aether", systemId: "nyx", texStyle: "spore", name: "AETHER-6", sector: "SECTOR 19 / AETHER",
+      type: "EXOTIC • VIOLET HIGHLANDS",
+      desc: "Bioluminescent amethyst valleys glowing softly beneath Nyx's brilliant blue-white sun.",
+      gravity: "0.74 G", atmosphere: "N₂ / Xe", weather: "SPORE MIST",
+      seed: 8421,
+      clearColor: "#3c2b59", fogColor: "#4b3570", fogDensity: 0.00145,
+      hemiIntensity: 0.88, hemiGround: "#281840", sunColor: "#d6e8ff", sunIntensity: 1.25,
+      skyTop: "#0e0a29", skyMid: "#2a1e59", skyHorizon: "#75529e",
+      starColor: "#c996ff",
+      ground: "#574378", rock: "#483b63",
+      crystal: "#e09eff", crystalEmissive: "#8a2be2",
+      floraColor: "#8b66b8", floraEmissive: "#482178",
+      bloomColor: "#ff9ee5", bloomEmissive: "#a1358a",
+      creature: "#b596d9",
+      floraName: "Aether Frond", mineralName: "Void Quartz", faunaName: "Lumen Grazer",
+      planetTex: TEX_BASE + "2k_uranus.jpg",
+      ring: false,
+      heightFn: (x, z) => {
+        const flat = Math.min(1, Math.hypot(x, z) / 85);
+        const waves = Math.sin(x * .008) * 16 + Math.cos(z * .0095) * 14 + Math.sin((x - z) * .0055) * 12;
+        const spires = Math.pow(Math.max(0, Math.sin(x * .002) * Math.sin(z * .0019)), 2) * 52;
+        return (waves + spires) * (0.2 + flat * 0.8);
+      },
+      survival: { o2Drain: 0.2, thermalDrain: 0.16, hazard: "MILD" },
+      monsters: [
+        { kind: "ground", name: "Prism Raptor", url: DINO_BASE + "Velociraptor.glb", height: 2.0, yaw: 0, tint: "#a870db",
+          hp: 105, speed: 9.4, damage: 14, mass: 96, radius: 1.15, aggro: 60, leap: true,
+          anims: { idle: "Idle", walk: "Walk", run: "Run", attack: "Attack", death: "Death", jump: "Jump" } },
+        { kind: "flyer", name: "Aether Wisp", url: SPACE_BASE + "Enemy_Small-transformed.glb", height: 1.5, yaw: 0, tint: "#e39eff",
+          hp: 58, speed: 8.6, damage: 10, mass: 28, radius: 0.9, aggro: 52, hover: 4.8,
+          anims: { idle: "Flying_Idle", walk: "Flying_Idle", run: "Fast_Flying", attack: "Headbutt", death: "Death", hit: "HitReact" } }
+      ]
+    },
+    {
+      id: "boreas", systemId: "nyx", texStyle: "snow", name: "BOREAS-5", sector: "SECTOR 19 / BOREAS",
+      type: "RINGED • CRYO-STORM WORLD",
+      desc: "Towering cobalt ice rings arch over tempestuous frozen seas and razor-sharp glaciers.",
+      gravity: "0.86 G", atmosphere: "N₂ / CH₄", weather: "BLIZZARD",
+      seed: 6275,
+      clearColor: "#2d5385", fogColor: "#3a69a3", fogDensity: 0.0014,
+      hemiIntensity: 0.92, hemiGround: "#1e3759", sunColor: "#ccebff", sunIntensity: 1.18,
+      skyTop: "#08142e", skyMid: "#193b70", skyHorizon: "#6ba4d9",
+      starColor: "#75d1ff",
+      ground: "#78a4cf", rock: "#486b91",
+      crystal: "#91f2ff", crystalEmissive: "#1f8cc7",
+      floraColor: "#4f7ba1", floraEmissive: "#1d3d59",
+      bloomColor: "#b8f4ff", bloomEmissive: "#3b95c4",
+      creature: "#bdd6eb",
+      floraName: "Cobalt Pine", mineralName: "Glacial Prism", faunaName: "Storm Grazer",
+      planetTex: TEX_BASE + "2k_jupiter.jpg",
+      ring: true, ringTex: TEX_BASE + "2k_saturn_ring_alpha.png", basin: "ice", basinLevel: -9.5,
+      heightFn: (x, z) => {
+        const flat = Math.min(1, Math.hypot(x, z) / 85);
+        const swell = Math.sin(x * .0092) * 19 + Math.cos(z * .0088) * 17 + Math.sin((x + z) * .0062) * 15;
+        const peaks = Math.pow(Math.max(0, Math.cos(x * .0017) * Math.sin(z * .0016)), 2) * 66;
+        return (swell + peaks) * (0.2 + flat * 0.8);
+      },
+      survival: { o2Drain: 0.25, thermalDrain: 0.4, hazard: "COLD" },
+      monsters: [
+        { kind: "ground", name: "Glacier Brute", url: SPACE_BASE + "Enemy_Large-transformed.glb", height: 3.1, yaw: 0, tint: "#6ea8de",
+          hp: 200, speed: 5.5, damage: 22, mass: 280, radius: 1.5, aggro: 54, leap: false,
+          anims: { idle: "Idle", walk: "Walk", run: "Run", attack: "Punch", death: "Death", hit: "HitReact", jump: "Jump" } },
+        { kind: "flyer", name: "Squall Sprite", url: SPACE_BASE + "Enemy_ExtraSmall-transformed.glb", height: 1.4, yaw: 0, tint: "#8ce7ff",
+          hp: 46, speed: 10, damage: 9, mass: 24, radius: 0.85, aggro: 54, hover: 4.2,
+          anims: { idle: "Flying_Idle", walk: "Flying_Idle", run: "Fast_Flying", attack: "Headbutt", death: "Death", hit: "HitReact" } }
+      ]
+    },
+    {
+      id: "obsidian", systemId: "nyx", texStyle: "obsidian", name: "OBSIDIAN-8", sector: "SECTOR 19 / OBSIDIAN",
+      type: "STORM • OBSIDIAN GLASS",
+      desc: "Jagged black volcanic glass torn by blue lightning, fissures of plasma magma, and rich salvage.",
+      gravity: "1.24 G", atmosphere: "N₂ / SO₂", weather: "STORM",
+      seed: 9517,
+      clearColor: "#242736", fogColor: "#2d3245", fogDensity: 0.0014,
+      hemiIntensity: 0.72, hemiGround: "#151721", sunColor: "#a6ccff", sunIntensity: 1.28,
+      skyTop: "#070812", skyMid: "#15192e", skyHorizon: "#3a4566",
+      starColor: "#63b8ff",
+      ground: "#2b2f3d", rock: "#1d202b",
+      crystal: "#70d6ff", crystalEmissive: "#2277cc",
+      floraColor: "#3d445c", floraEmissive: "#1a2442",
+      bloomColor: "#ff9b4a", bloomEmissive: "#c4450d",
+      creature: "#586075",
+      floraName: "Glass Spire", mineralName: "Obsidian Core", faunaName: "Arc Strider",
+      planetTex: TEX_BASE + "2k_mercury.jpg",
+      ring: false, basin: "lava", basinLevel: -10.8,
+      heightFn: (x, z) => {
+        const flat = Math.min(1, Math.hypot(x, z) / 85);
+        const crags = Math.abs(Math.sin((x + z) * .0085)) * 24 - 10 + Math.sin(x * .014) * 12 + Math.cos(z * .013) * 11;
+        const spires = Math.max(0, Math.sin(x * .0024) * Math.cos(z * .0021)) * 54;
+        return (crags + spires) * (0.2 + flat * 0.8);
+      },
+      survival: { o2Drain: 0.34, thermalDrain: 0.36, hazard: "STORM" },
+      monsters: [
+        { kind: "ground", name: "Obsidian Titan", url: SPACE_BASE + "Enemy_Large-transformed.glb", height: 3.3, yaw: 0, tint: "#3b4661",
+          hp: 230, speed: 5.6, damage: 25, mass: 320, radius: 1.55, aggro: 56, leap: false,
+          anims: { idle: "Idle", walk: "Walk", run: "Run", attack: "Punch", death: "Death", hit: "HitReact", jump: "Jump" } },
+        { kind: "flyer", name: "Storm Wisp", url: SPACE_BASE + "Enemy_Flying-transformed.glb", height: 1.85, yaw: 0, tint: "#6ec6ff",
+          hp: 66, speed: 9.2, damage: 12, mass: 38, radius: 1.0, aggro: 54, hover: 5.5,
+          anims: { idle: "Flying_Idle", walk: "Flying_Idle", run: "Fast_Flying", attack: "Headbutt", death: "Death", hit: "HitReact" } }
+      ]
     }
   ];
 
@@ -139,6 +378,30 @@
     glacies: {
       names: { plains: "WHITE EXPANSE", hills: "TUNDRA HILLS", plateau: "GLACIER SHELF", mountain: "CRYO PEAKS", valley: "FROZEN RIVER" },
       mountainAmp: 132, plateauTop: 36, terrace: 0, plainsLevel: 1, valleyDepth: 0, valleyFloor: -13.5, hillsK: 0.6, mBias: 0.025
+    },
+    sahar: {
+      names: { plains: "OCHRE FLATS", hills: "RED DUNES", plateau: "SANDSTONE MESAS", mountain: "CANYON WALLS", valley: "DRY ARROYO" },
+      mountainAmp: 110, plateauTop: 34, terrace: 10, plainsLevel: 0, valleyDepth: 18, valleyFloor: null, hillsK: 0.56
+    },
+    kora: {
+      names: { plains: "SULFUR FLATS", hills: "CORRODED HILLS", plateau: "VERDIGRIS SHELF", mountain: "ACID RIDGES", valley: "CAUSTIC BASIN" },
+      mountainAmp: 98, plateauTop: 24, terrace: 6, plainsLevel: -2, valleyDepth: 0, valleyFloor: -14.5, hillsK: 0.62
+    },
+    vespa: {
+      names: { plains: "GRAY MARE", hills: "CRATER FIELDS", plateau: "EJECTA BENCH", mountain: "RINGWALL PEAKS", valley: "LUNAR RILLE" },
+      mountainAmp: 124, plateauTop: 28, terrace: 0, plainsLevel: -1, valleyDepth: 16, valleyFloor: null, hillsK: 0.58
+    },
+    aether: {
+      names: { plains: "LUMEN MEADOWS", hills: "VIOLET UPLANDS", plateau: "SPORE TABLE", mountain: "AMETHYST SPINE", valley: "GLOW HOLLOW" },
+      mountainAmp: 128, plateauTop: 32, terrace: 0, plainsLevel: 2, valleyDepth: 14, valleyFloor: null, hillsK: 0.64
+    },
+    boreas: {
+      names: { plains: "COBALT DRIFT", hills: "SQUALL RIDGES", plateau: "ICE SHELF", mountain: "BOREAL PEAKS", valley: "CRYO TRENCH" },
+      mountainAmp: 138, plateauTop: 38, terrace: 0, plainsLevel: 1, valleyDepth: 0, valleyFloor: -13.5, hillsK: 0.6, mBias: 0.02
+    },
+    obsidian: {
+      names: { plains: "SLATE FLATS", hills: "GLASS BADLANDS", plateau: "OBSIDIAN MESA", mountain: "THUNDER CRAGS", valley: "PLASMA RIFT" },
+      mountainAmp: 136, plateauTop: 30, terrace: 9, plainsLevel: -2, valleyDepth: 0, valleyFloor: -15.5, hillsK: 0.62
     }
   };
   const REGION_SCALE = 1 / 1050; // one region "cell" is roughly a kilometre across
@@ -281,6 +544,89 @@
       boulders: { fields: 34, lone: 170, w: { plains: 0.3, hills: 0.7, plateau: 0.8, mountain: 1.3, valley: 0.2 } },
       cover_w: { plains: 0.45, hills: 0.6, plateau: 0.5, mountain: 0.25, valley: 0.15 },
       herd: { plains: 1, hills: 0.6 }
+    },
+    sahar: {
+      trees: [
+        { file: "CommonTree_Dead_1", h: 7.2, w: 2.2, tint: "#9c7548", name: "Dry Acacia" },
+        { file: "CommonTree_Dead_3", h: 6.2, w: 1.8, tint: "#8c653a", name: "Dune Scrub" },
+        { file: "BirchTree_Dead_2", h: 7.0, w: 1.0, tint: "#a87e4d", name: "Sunspire Snag" }
+      ],
+      rocks: [{ file: "Rock_1", tint: "#9e6b43" }, { file: "Rock_3", tint: "#875634" }, { file: "Rock_4", tint: "#b07c4f" }, { file: "Rock_7", tint: "#7a4d30" }], rockH: 4.2,
+      decor: [{ file: "TreeStump", h: 0.9, w: 1.5, tint: "#8c653c" }, { file: "Bush_2", h: 1.2, w: 2.2, tint: "#8e7b44" }],
+      cover: [{ file: "Rock_5", h: 0.3, w: 3.5, pebble: 1, tint: "#9a6c44" }, { file: "Grass_Short", h: 0.4, w: 2.2, meadow: 2, wide: 2, tint: "#a89050" }],
+      forest: { clusters: 22, lone: 55, w: { plains: 0.4, hills: 0.7, plateau: 0.45, mountain: 0.15, valley: 0.9 } },
+      boulders: { fields: 44, lone: 200, w: { plains: 0.5, hills: 0.9, plateau: 1.0, mountain: 1.3, valley: 0.6 } },
+      cover_w: { plains: 0.65, hills: 0.6, plateau: 0.45, mountain: 0.25, valley: 0.7 },
+      herd: { plains: 1, hills: 0.5, valley: 0.7 }
+    },
+    kora: {
+      trees: [
+        { file: "Willow_Dead_3", h: 7.4, w: 2.4, tint: "#7a8535", name: "Acid Reed" },
+        { file: "CommonTree_Dead_1", h: 8.2, w: 2.0, tint: "#636b2c", name: "Sulfur Stalk" },
+        { file: "BirchTree_Dead_2", h: 8.8, w: 1.3, tint: "#8c963d", name: "Bile Spire" }
+      ],
+      rocks: [{ file: "Rock_Moss_1", tint: "#636b31" }, { file: "Rock_3", tint: "#4c5228" }, { file: "Rock_6", tint: "#707537" }], rockH: 3.8,
+      decor: [{ file: "TreeStump_Moss", h: 1.0, w: 1.8, tint: "#68702e" }, { file: "Bush_1", h: 1.4, w: 2.0, tint: "#7a8a35" }],
+      cover: [{ file: "Plant_2", h: 0.65, w: 2.2, tint: "#93a83b" }, { file: "Rock_3", h: 0.36, w: 2.4, pebble: 1, tint: "#5a612d" }],
+      forest: { clusters: 34, lone: 70, w: { plains: 0.65, hills: 0.95, plateau: 0.55, mountain: 0.2, valley: 0 } },
+      boulders: { fields: 38, lone: 185, w: { plains: 0.5, hills: 0.85, plateau: 0.95, mountain: 1.25, valley: 0.25 } },
+      cover_w: { plains: 0.7, hills: 0.65, plateau: 0.45, mountain: 0.2, valley: 0.1 },
+      herd: { plains: 1, hills: 0.7 }
+    },
+    vespa: {
+      trees: [
+        { file: "CommonTree_Dead_3", h: 5.5, w: 0.8, tint: "#5e626b", name: "Basalt Spire" }
+      ],
+      rocks: [{ file: "Rock_1", tint: "#696d75" }, { file: "Rock_2", tint: "#52565e" }, { file: "Rock_4", tint: "#7b808a" }, { file: "Rock_6", tint: "#5c6068" }], rockH: 4.1,
+      decor: [{ file: "Rock_3", h: 0.9, w: 2.0, tint: "#666a73" }, { file: "Rock_5", h: 0.7, w: 2.0, tint: "#545861" }],
+      cover: [{ file: "Rock_5", h: 0.28, w: 3.5, pebble: 1, tint: "#6e727a" }, { file: "Rock_3", h: 0.4, w: 2.0, pebble: 1, tint: "#5b5f66" }],
+      forest: { clusters: 6, lone: 14, w: { plains: 0.15, hills: 0.25, plateau: 0.2, mountain: 0.1, valley: 0.1 } },
+      boulders: { fields: 54, lone: 260, w: { plains: 0.75, hills: 1.0, plateau: 0.9, mountain: 1.35, valley: 0.8 } },
+      cover_w: { plains: 0.45, hills: 0.5, plateau: 0.4, mountain: 0.35, valley: 0.35 },
+      herd: { plains: 0.9, hills: 0.6, valley: 0.5 }
+    },
+    aether: {
+      trees: [
+        { file: "CommonTree_1", h: 9.8, w: 2.8, tint: "#9066c4", name: "Aether Frond" },
+        { file: "CommonTree_2", h: 11.0, w: 2.2, tint: "#a86cd9", name: "Lumen Canopy" },
+        { file: "Willow_2", h: 9.6, w: 1.2, wet: 4, tint: "#7759bf", name: "Violet Willow" },
+        { file: "PineTree_2", h: 12.2, w: 0.8, high: 4, tint: "#6e55b5", name: "Spore Pine" }
+      ],
+      rocks: [{ file: "Rock_Moss_1", tint: "#59487a" }, { file: "Rock_2", tint: "#4b3e66" }, { file: "Rock_6", tint: "#6b5591" }], rockH: 3.5,
+      decor: [{ file: "Bush_1", h: 1.7, w: 3, tint: "#b06ee6" }, { file: "BushBerries_1", h: 1.4, w: 2.2, tint: "#e382ff" }],
+      cover: [{ file: "Grass", h: 0.72, w: 4.5, meadow: 1, wide: 1.8, tint: "#8c61c2" }, { file: "Flowers", h: 0.65, w: 2.2, meadow: 3, tint: "#ff99ea" }, { file: "Plant_1", h: 0.85, w: 1.2, tint: "#a46bdb" }],
+      forest: { clusters: 52, lone: 88, w: { plains: 0.4, hills: 1.05, plateau: 0.7, mountain: 0.35, valley: 1.15 } },
+      boulders: { fields: 32, lone: 155, w: { plains: 0.3, hills: 0.65, plateau: 0.85, mountain: 1.2, valley: 0.5 } },
+      cover_w: { plains: 1.0, hills: 0.8, plateau: 0.6, mountain: 0.25, valley: 0.9 },
+      herd: { plains: 1, hills: 0.6, valley: 0.7 }
+    },
+    boreas: {
+      trees: [
+        { file: "PineTree_Snow_1", h: 11.4, w: 3, tint: "#84b9e6", name: "Cobalt Pine" },
+        { file: "PineTree_Snow_2", h: 12.8, w: 2, tint: "#75acd9", name: "Cobalt Pine" },
+        { file: "BirchTree_Snow_2", h: 9.2, w: 0.9, wet: 2, tint: "#a0cef2", name: "Squall Birch" }
+      ],
+      rocks: [{ file: "Rock_Snow_1", tint: "#6b93b8" }, { file: "Rock_Snow_3", tint: "#5a80a3" }, { file: "Rock_Snow_4", tint: "#7ca5cc" }], rockH: 4.0,
+      decor: [{ file: "Willow_Dead_Snow_3", h: 3.4, w: 2.5, tint: "#7ba7cf" }, { file: "Rock_Snow_7", h: 1.0, w: 2, tint: "#6990b5" }],
+      cover: [{ file: "Rock_Snow_2", h: 0.35, w: 2.2, pebble: 1, tint: "#7aa2c7" }, { file: "Grass_Short", h: 0.42, w: 2.5, meadow: 2, wide: 2, tint: "#78a7c2" }],
+      forest: { clusters: 44, lone: 74, w: { plains: 0.35, hills: 1.05, plateau: 0.55, mountain: 0.5, valley: 0 } },
+      boulders: { fields: 36, lone: 180, w: { plains: 0.35, hills: 0.75, plateau: 0.85, mountain: 1.35, valley: 0.2 } },
+      cover_w: { plains: 0.45, hills: 0.55, plateau: 0.45, mountain: 0.25, valley: 0.15 },
+      herd: { plains: 1, hills: 0.6 }
+    },
+    obsidian: {
+      trees: [
+        { file: "CommonTree_Dead_1", h: 9.6, w: 2.5, tint: "#2f3647", name: "Glass Spire" },
+        { file: "BirchTree_Dead_2", h: 10.2, w: 2.0, tint: "#3a4661", name: "Arc Snag" },
+        { file: "CommonTree_Dead_3", h: 7.4, w: 1.6, tint: "#252b38", name: "Basalt Shard" }
+      ],
+      rocks: [{ file: "Rock_1", tint: "#222630" }, { file: "Rock_3", tint: "#1c2029" }, { file: "Rock_4", tint: "#2e3547" }, { file: "Rock_7", tint: "#181c24" }], rockH: 4.3,
+      decor: [{ file: "Rock_3", h: 1.1, w: 2.0, tint: "#262c3b" }, { file: "TreeStump", h: 0.9, w: 1.5, tint: "#242936" }],
+      cover: [{ file: "Rock_5", h: 0.32, w: 4.0, pebble: 1, tint: "#2c3345" }, { file: "Rock_3", h: 0.46, w: 2.2, pebble: 1, tint: "#202533" }],
+      forest: { clusters: 24, lone: 52, w: { plains: 0.45, hills: 0.85, plateau: 0.5, mountain: 0.2, valley: 0 } },
+      boulders: { fields: 50, lone: 230, w: { plains: 0.65, hills: 1.0, plateau: 0.95, mountain: 1.35, valley: 0.25 } },
+      cover_w: { plains: 0.7, hills: 0.65, plateau: 0.55, mountain: 0.35, valley: 0.15 },
+      herd: { plains: 0.9, hills: 0.7 }
     }
   };
   const PROP_VIEW = { tree: 1150, rock: 950, decor: 420 };
@@ -697,7 +1043,7 @@
     discoveries: [], scanned: new Set(), target: null, paused: false,
     playerSpeed: 0.12, scanCooldown: 0, collectCooldown: 0,
     flying: false, flightSpeed: 0, flightMaxSpeed: 0.72,
-    planetIndex: 0, visitedPlanets: new Set(["lysara"])
+    planetIndex: 0, systemId: "lysara", visitedPlanets: new Set(["lysara"]), visitedSystems: new Set(["lysara"])
   };
   let currentPlanet = PLANETS[0];
   let scene, camera, hemi, player, playerRoot, playerAnims = {}, currentAnim = null, terrain, sun, shipRoot, shipModel, shipExhaust = [], worldRoot, skyPlanets = [], lockedPlanetTarget = null, warpCooldown = 0, basinMat = null, materials = {}, resources = [], flora = [], fauna = [], time = 0;
@@ -735,7 +1081,9 @@
   const plasmaBolts = [];
   let landingStruts = [], retroCones = [], landingPad = null, landingPadMat = null, dustRing = null, dustMat = null;
   let atmoDome = null, atmoMat = null, spaceDome = null, spaceStarMat = null, solarGroup = null, solarCoronaMats = [], orbitalAsteroids = [], spaceZone = "surface";
-  let waypoint = null, waypointMesh = null, gpsPlanetIndex = null, activeMapTab = "surface", openMapCanvasRef = null, openSystemCanvasRef = null, terrainMapCache = new Map();
+  let homeGlobe = null, homeGlobeMat = null, homeAtmoMat = null, homeHaloMat = null, homeRingMat = null, basinMesh = null, surfacePropsHidden = false, homeGlobeAnchor = null;
+  const HOME_GLOBE_R = 2600;
+  let waypoint = null, waypointMesh = null, gpsPlanetIndex = null, activeMapTab = "surface", selectedGalaxySysId = "veyra", openMapCanvasRef = null, openSystemCanvasRef = null, openGalaxyCanvasRef = null, terrainMapCache = new Map();
 
   function seeded(seed) {
     let s = seed >>> 0;
@@ -1086,7 +1434,7 @@
   }
   function createSkyPlanets(){
     skyPlanets = [];
-    const others = PLANETS.map((p, idx) => ({ p, idx })).filter(x => x.p.id !== currentPlanet.id);
+    const others = PLANETS.map((p, idx) => ({ p, idx })).filter(x => x.p.systemId === currentPlanet.systemId && x.p.id !== currentPlanet.id);
     // Massive majestic neighboring planets hanging across deep space (80x larger than the ship!)
     const placements = [
       { pos: new BABYLON.Vector3(-2600, 1550, -4700), diameter: 960 },
@@ -1302,8 +1650,9 @@
         const n1=tileFbm(u,v,4,4,seed);
         const n2=tileFbm(u,v,12,3,seed+413);
         const grain=tileHash(x,y,S,seed+991);
+        const style=planet.texStyle||planet.id;
         let r=200,g=200,b=200,h=n1*0.65+n2*0.25+grain*0.1;
-        if(planet.id==="lysara"){
+        if(style==="grass"){
           // Mossy emerald grass tufts, dappled soil flecks, subtle clover variation
           const tuft=Math.pow(n2,1.4);
           const soil=Math.max(0,0.44-n1)*2.4;
@@ -1311,15 +1660,45 @@
           g=168+tuft*62+grain*18-soil*42;
           b=140+tuft*36+grain*14-soil*32;
           h=n1*0.45+n2*0.4+grain*0.15;
-        }else if(planet.id==="ignis"){
-          // Fractured volcanic basalt slabs with fine ash grit and warm mineral specks
+        }else if(style==="volcanic"||style==="obsidian"){
+          // Fractured volcanic basalt / obsidian glass with fine ash grit
           const crack=Math.abs(n1*2-1);
           const seam=Math.max(0,0.14-crack)/0.14;
           const ash=Math.max(0,n2-0.55)*1.8;
-          r=146+n1*62+ash*32+grain*20-seam*70;
-          g=130+n1*54+ash*24+grain*18-seam*66;
-          b=122+n1*48+ash*20+grain*16-seam*60;
+          const base=style==="obsidian"?112:146;
+          r=base+n1*58+ash*28+grain*20-seam*66;
+          g=(style==="obsidian"?116:130)+n1*54+ash*24+grain*18-seam*64;
+          b=(style==="obsidian"?136:122)+n1*50+ash*24+grain*16-seam*58;
           h=n1*0.5+n2*0.3+grain*0.2-seam*0.42;
+        }else if(style==="desert"){
+          // Wind-rippled sandstone dunes and warm ochre pebbles
+          const ripple=0.5+0.5*Math.sin((u*3+v*1+n1*1.1)*Math.PI*2);
+          r=182+ripple*22+n2*28+grain*18;
+          g=156+ripple*18+n2*24+grain*16;
+          b=120+ripple*14+n2*18+grain*14;
+          h=ripple*0.26+n1*0.42+n2*0.22+grain*0.1;
+        }else if(style==="toxic"){
+          // Corroded sulfur crust and mottled mineral lichen
+          const pit=Math.max(0,0.42-n2)*2.1;
+          r=154+n1*52+grain*18-pit*36;
+          g=168+n1*54+grain*18-pit*26;
+          b=110+n1*36+grain*14-pit*32;
+          h=n1*0.48+n2*0.32+grain*0.2-pit*0.35;
+        }else if(style==="barren"){
+          // Cratered dusty lunar regolith
+          const cDist=Math.abs(n1-0.5);
+          const crater=Math.max(0,0.16-cDist)*3.2;
+          r=152+n2*42+grain*26-crater*45;
+          g=154+n2*42+grain*26-crater*45;
+          b=160+n2*44+grain*26-crater*42;
+          h=n1*0.45+n2*0.35+grain*0.2-crater*0.4;
+        }else if(style==="spore"){
+          // Velvety alien moss with pale bioluminescent speckles
+          const glow=grain>0.98?38:0;
+          r=162+n1*46+n2*28+glow;
+          g=140+n1*38+n2*24+glow*0.4;
+          b=186+n1*48+n2*30+glow;
+          h=n1*0.45+n2*0.4+grain*0.15;
         }else{
           // Wind-swept snow ripples with crisp pale-blue crystalline sparkle
           const drift=0.5+0.5*Math.sin((u*4+v*2+n1*0.9)*Math.PI*2);
@@ -1339,7 +1718,8 @@
     ctx.putImageData(img,0,0); diff.update(false);
     diff.wrapU=diff.wrapV=BABYLON.Texture.WRAP_ADDRESSMODE;
     diff.anisotropicFilteringLevel=4;
-    const bumpStrength=planet.id==="ignis"?4.6:planet.id==="lysara"?3.0:2.2;
+    const bStyle=planet.texStyle||planet.id;
+    const bumpStrength=(bStyle==="volcanic"||bStyle==="obsidian")?4.6:bStyle==="barren"?4.0:(bStyle==="grass"||bStyle==="spore")?3.0:bStyle==="desert"?2.6:2.2;
     const bump=buildNormalFromHeight(hArr,S,bumpStrength,`groundBump-${planet.id}`);
     return {diff,bump};
   }
@@ -1364,6 +1744,15 @@
           const b=10+vein*18+core*110;
           d[i]=clamp(Math.round(r),0,255);d[i+1]=clamp(Math.round(g),0,255);d[i+2]=clamp(Math.round(b),0,255);d[i+3]=255;
           hArr[idx]=1-vein*0.7;
+        }else if(kind==="acid"){
+          // Bubbling toxic chartreuse pools with darker scum veins
+          const ridge=1-Math.abs(n1*2-1);
+          const glow=Math.pow(clamp((ridge-0.46)/0.54,0,1),1.4);
+          const r=48+glow*135+n2*28;
+          const g=72+glow*160+n2*30;
+          const b=18+glow*38+n2*14;
+          d[i]=clamp(Math.round(r),0,255);d[i+1]=clamp(Math.round(g),0,255);d[i+2]=clamp(Math.round(b),0,255);d[i+3]=255;
+          hArr[idx]=0.5+n2*0.3;
         }else{
           // Translucent glacial lake ice with crisp pale fracture lines
           const crack=Math.max(0,0.09-Math.abs(n1*2-1))/0.09;
@@ -1378,7 +1767,7 @@
     }
     ctx.putImageData(img,0,0); tex.update(false);
     tex.wrapU=tex.wrapV=BABYLON.Texture.WRAP_ADDRESSMODE;
-    tex.uScale=tex.vScale=kind==="lava"?42:34;
+    tex.uScale=tex.vScale=(kind==="lava"||kind==="acid")?42:34;
     tex.anisotropicFilteringLevel=4;
     const bump=kind==="ice"?buildNormalFromHeight(hArr,S,3.2,`basinBump-${kind}`):null;
     if(bump){bump.uScale=bump.vScale=34;}
@@ -1403,17 +1792,20 @@
     ctx.putImageData(img, 0, 0); tex.update(false);
     tex.hasAlpha = true;
     const fc = BABYLON.Color3.FromHexString(p.fogColor);
-    const baseY = p.id === "ignis" ? -4 : p.id === "glacies" ? -2 : 2;
+    const vStyle = p.texStyle || p.id;
+    if (vStyle === "barren") return; // crisp airless moon has no valley mist
+    const baseY = (vStyle === "volcanic" || vStyle === "obsidian") ? -4 : vStyle === "snow" ? -2 : 2;
+    const thick = (vStyle === "volcanic" || vStyle === "toxic") ? 0.22 : vStyle === "spore" ? 0.19 : 0.18;
     const layerDefs = [
-      { y: baseY, size: 7800, baseA: p.id === "ignis" ? 0.22 : 0.20, drift: 0.004 },
-      { y: baseY + 14, size: 9600, baseA: p.id === "ignis" ? 0.14 : 0.13, drift: -0.0028 },
+      { y: baseY, size: 7800, baseA: thick, drift: 0.004 },
+      { y: baseY + 14, size: 9600, baseA: thick * 0.65, drift: -0.0028 },
       { y: baseY + 34, size: 12000, baseA: 0.07, drift: 0.0018 }
     ];
     layerDefs.forEach((ld, idx) => {
       const mat = new BABYLON.StandardMaterial(`volFogMat-${p.id}-${idx}`, scene);
       mat.diffuseTexture = tex;
       mat.opacityTexture = tex;
-      mat.emissiveColor = fc.scale(p.id === "ignis" ? 0.9 : 0.85);
+      mat.emissiveColor = fc.scale(vStyle === "volcanic" ? 0.9 : 0.85);
       mat.diffuseColor = fc.scale(0.5);
       mat.specularColor = new BABYLON.Color3(0, 0, 0);
       mat.disableLighting = true;
@@ -1496,12 +1888,20 @@
   }
   function createGrassField(p){
     grassField = { meshes: [], bufs: [], key: "", hidden: false, mat: null, cap: [GRASS_CAP_WIDE, GRASS_CAP_TALL] };
-    // Sparse dry blades on IGNIS-7, frosted sedge on GLACIES-2, lush emerald meadow on LYSARA-4
-    const colHex = p.id === "lysara" ? "#5c8c46" : p.id === "ignis" ? "#6d4e3b" : "#8da59c";
-    const emiHex = p.id === "lysara" ? "#1d3012" : p.id === "ignis" ? "#1b1008" : "#223034";
+    const gStyle = p.texStyle || p.id;
+    const grassPal = {
+      grass: ["#5c8c46", "#1d3012"],
+      volcanic: ["#6d4e3b", "#1b1008"],
+      obsidian: ["#42495c", "#121520"],
+      snow: ["#8da59c", "#223034"],
+      desert: ["#a88b4e", "#2b210e"],
+      toxic: ["#859636", "#232b09"],
+      barren: ["#666970", "#181a1e"],
+      spore: ["#8d5ec2", "#2f154f"]
+    }[gStyle] || ["#5c8c46", "#1d3012"];
     const gm = new BABYLON.StandardMaterial(`grassTuftMat-${p.id}`, scene);
-    gm.diffuseColor = BABYLON.Color3.FromHexString(colHex);
-    gm.emissiveColor = BABYLON.Color3.FromHexString(emiHex);
+    gm.diffuseColor = BABYLON.Color3.FromHexString(grassPal[0]);
+    gm.emissiveColor = BABYLON.Color3.FromHexString(grassPal[1]);
     gm.specularColor = new BABYLON.Color3(0.08, 0.1, 0.06);
     gm.backFaceCulling = false;
     grassField.mat = gm;
@@ -1518,8 +1918,9 @@
   }
   function rebuildGrassField(rx, rz){
     if (!grassField.meshes.length) return;
-    const p = currentPlanet, basin = p.basin ? (p.basinLevel ?? -10) : -1e9;
-    const perCell = p.id === "lysara" ? 7 : p.id === "glacies" ? 3 : 2;
+    const p = currentPlanet, basin = p.basin ? (p.basinLevel ?? -10) : -1e9, gStyle = p.texStyle || p.id;
+    if (gStyle === "barren") { grassField.meshes[0].thinInstanceCount = 0; grassField.meshes[1].thinInstanceCount = 0; return; }
+    const perCell = (gStyle === "grass" || gStyle === "spore") ? 7 : gStyle === "snow" ? 3 : 2;
     const c0x = Math.floor(rx / GRASS_CELL), c0z = Math.floor(rz / GRASS_CELL), span = Math.ceil(GRASS_R / GRASS_CELL);
     let cW = 0, cT = 0;
     const bufW = grassField.bufs[0], bufT = grassField.bufs[1], w = {};
@@ -1534,14 +1935,14 @@
       const rng = seeded((hash2(cx, cz, p.seed + 1313) * 4294967296) >>> 0);
       regionWeights(p, wx, wz, w);
       const patch = sstep(0.28, 0.72, fbm(wx / 62, wz / 62, p.seed + 1414, 2));
-      const dens = (w.plains * 1.1 + w.hills * 0.85 + w.valley * (p.id === "lysara" ? 1.15 : 0.1) + w.plateau * 0.55 + w.mountain * 0.15) * (0.25 + 0.85 * patch);
+      const dens = (w.plains * 1.1 + w.hills * 0.85 + w.valley * ((gStyle === "grass" || gStyle === "spore") ? 1.15 : 0.1) + w.plateau * 0.55 + w.mountain * 0.15) * (0.25 + 0.85 * patch);
       const n = Math.floor(dens * perCell + rng() * 0.9);
       for (let k = 0; k < n; k++) {
         const x = wx + rng() * GRASS_CELL, z = wz + rng() * GRASS_CELL;
         const r1 = rng(), r2 = rng(), r3 = rng();
         if (Math.hypot(x - 13, z + 12) < 6.5) continue;
         const h = heightAt(x, z);
-        if (h < basin + 0.35 || (p.id === "glacies" && h > 56)) continue;
+        if (h < basin + 0.35 || (gStyle === "snow" && h > 56)) continue;
         const nrm = terrainNormalAt(x, z);
         if (1 - nrm.y > 0.28) continue; // keep steep rocky cliffs bare
         const sc = (0.72 + r1 * 0.68) * edgeFade;
@@ -1598,12 +1999,18 @@
     for(let i=0;i<=n*n+2*n;i++) positions[i*3+1]=grid[i];
     BABYLON.VertexData.ComputeNormals(positions,indices,normals);
     // Multi-biome texture splatting weights baked into vertex colors (grass, rock, snow, lava shorelines)
-    const p=currentPlanet, mix=(a,b,t)=>a+(b-a)*t;
-    const palette=p.id==="lysara"
-      ? {low:[0.26,0.40,0.28], mid:[0.42,0.64,0.38], alt:[0.60,0.66,0.40], cliff:[0.46,0.45,0.39], peak:[0.86,0.91,0.92], plain:[0.45,0.68,0.36], plat:[0.54,0.58,0.42], rim:[0.34,0.36,0.30]}
-      : p.id==="ignis"
-      ? {low:[0.48,0.18,0.08], mid:[0.32,0.21,0.17], alt:[0.46,0.28,0.20], cliff:[0.20,0.15,0.14], peak:[0.54,0.38,0.30], plain:[0.40,0.32,0.28], plat:[0.26,0.17,0.14], rim:[0.92,0.36,0.12]}
-      : {low:[0.48,0.68,0.84], mid:[0.74,0.84,0.92], alt:[0.62,0.76,0.88], cliff:[0.38,0.52,0.68], peak:[0.96,0.98,1.00], plain:[0.88,0.93,0.98], plat:[0.64,0.79,0.92], rim:[0.56,0.76,0.90]};
+    const p=currentPlanet, tStyle=p.texStyle||p.id, mix=(a,b,t)=>a+(b-a)*t;
+    const PALETTES={
+      grass: {low:[0.26,0.40,0.28], mid:[0.42,0.64,0.38], alt:[0.60,0.66,0.40], cliff:[0.46,0.45,0.39], peak:[0.86,0.91,0.92], plain:[0.45,0.68,0.36], plat:[0.54,0.58,0.42], rim:[0.34,0.36,0.30], snow:46},
+      volcanic: {low:[0.48,0.18,0.08], mid:[0.32,0.21,0.17], alt:[0.46,0.28,0.20], cliff:[0.20,0.15,0.14], peak:[0.54,0.38,0.30], plain:[0.40,0.32,0.28], plat:[0.26,0.17,0.14], rim:[0.92,0.36,0.12], snow:999},
+      snow: {low:[0.48,0.68,0.84], mid:[0.74,0.84,0.92], alt:[0.62,0.76,0.88], cliff:[0.38,0.52,0.68], peak:[0.96,0.98,1.00], plain:[0.88,0.93,0.98], plat:[0.64,0.79,0.92], rim:[0.56,0.76,0.90], snow:12},
+      desert: {low:[0.58,0.34,0.18], mid:[0.76,0.54,0.32], alt:[0.86,0.66,0.42], cliff:[0.52,0.30,0.18], peak:[0.88,0.72,0.54], plain:[0.82,0.62,0.38], plat:[0.66,0.40,0.22], rim:[0.60,0.38,0.22], snow:999},
+      toxic: {low:[0.44,0.56,0.14], mid:[0.42,0.48,0.22], alt:[0.54,0.58,0.24], cliff:[0.28,0.30,0.18], peak:[0.64,0.68,0.34], plain:[0.48,0.52,0.26], plat:[0.34,0.38,0.20], rim:[0.76,0.92,0.24], snow:999},
+      barren: {low:[0.28,0.30,0.34], mid:[0.48,0.50,0.54], alt:[0.60,0.62,0.66], cliff:[0.30,0.31,0.35], peak:[0.76,0.78,0.82], plain:[0.54,0.56,0.60], plat:[0.42,0.44,0.48], rim:[0.38,0.40,0.44], snow:999},
+      spore: {low:[0.28,0.18,0.46], mid:[0.44,0.30,0.64], alt:[0.62,0.42,0.76], cliff:[0.30,0.24,0.42], peak:[0.84,0.76,0.98], plain:[0.52,0.36,0.70], plat:[0.36,0.26,0.54], rim:[0.74,0.48,0.92], snow:52},
+      obsidian: {low:[0.24,0.16,0.28], mid:[0.18,0.20,0.27], alt:[0.26,0.30,0.40], cliff:[0.10,0.11,0.16], peak:[0.40,0.48,0.62], plain:[0.22,0.25,0.34], plat:[0.14,0.16,0.22], rim:[0.95,0.42,0.18], snow:999}
+    };
+    const palette=PALETTES[tStyle]||PALETTES.grass;
     const rw={};
     for(let i=0;i<(n+1)*(n+1);i++){
       const x=positions[i*3], h=positions[i*3+1], z=positions[i*3+2];
@@ -1622,12 +2029,13 @@
       if(p.basin){
         const bLvl=p.basinLevel??-10;
         const rimT=clamp(1-Math.abs(h-bLvl)/5.5,0,1);
-        r=mix(r,palette.rim[0],rimT*(p.id==="ignis"?0.68:0.45));
-        g=mix(g,palette.rim[1],rimT*(p.id==="ignis"?0.68:0.45));
-        b=mix(b,palette.rim[2],rimT*(p.id==="ignis"?0.68:0.45));
+        const rimK=p.basin==="lava"?0.68:p.basin==="acid"?0.62:0.45;
+        r=mix(r,palette.rim[0],rimT*rimK);
+        g=mix(g,palette.rim[1],rimT*rimK);
+        b=mix(b,palette.rim[2],rimT*rimK);
       }
       // Alpine snow / frost caps on high mountain ridges
-      const snowStart=p.id==="glacies"?12:p.id==="lysara"?46:999;
+      const snowStart=palette.snow??999;
       const peakT=clamp((h-snowStart)/32,0,1)*(1-slope*0.55);
       r=mix(r,palette.peak[0],peakT*0.85);g=mix(g,palette.peak[1],peakT*0.85);b=mix(b,palette.peak[2],peakT*0.85);
       // Exposed rock strata on steep cliffs & slopes
@@ -1643,14 +2051,14 @@
     materials.ground.diffuseColor=new BABYLON.Color3(1,1,1);
     materials.ground.diffuseTexture=diff;
     materials.ground.bumpTexture=bump;
-    materials.ground.bumpTexture.level=p.id==="ignis"?0.95:p.id==="lysara"?0.72:0.55;
-    materials.ground.specularColor=p.id==="glacies"?new BABYLON.Color3(0.32,0.38,0.44):p.id==="ignis"?new BABYLON.Color3(0.18,0.12,0.10):new BABYLON.Color3(0.06,0.08,0.06);
+    materials.ground.bumpTexture.level=(tStyle==="volcanic"||tStyle==="obsidian")?0.95:tStyle==="barren"?0.88:tStyle==="grass"?0.72:0.58;
+    materials.ground.specularColor=tStyle==="snow"?new BABYLON.Color3(0.32,0.38,0.44):tStyle==="obsidian"?new BABYLON.Color3(0.36,0.42,0.54):tStyle==="volcanic"?new BABYLON.Color3(0.18,0.12,0.10):new BABYLON.Color3(0.06,0.08,0.06);
     terrain.material=materials.ground;
     terrain.material.backFaceCulling=false;
     terrain.checkCollisions=true;terrain.isPickable=true;
     terrain.freezeWorldMatrix();
 
-    basinMat=null;
+    basinMat=null;basinMesh=null;
     if(currentPlanet.basin==="lava"){
       const lava=BABYLON.MeshBuilder.CreateGround("lava-basin",{width:size,height:size},scene);
       lava.parent=worldRoot;lava.position.y=currentPlanet.basinLevel??-10.5;lava.isPickable=false;
@@ -1663,6 +2071,21 @@
       basinMat.specularColor=new BABYLON.Color3(0.45,0.22,0.1);
       lava.material=basinMat;
       lava.freezeWorldMatrix();
+      basinMesh=lava;
+    }else if(currentPlanet.basin==="acid"){
+      const acid=BABYLON.MeshBuilder.CreateGround("acid-basin",{width:size,height:size},scene);
+      acid.parent=worldRoot;acid.position.y=currentPlanet.basinLevel??-9.8;acid.isPickable=false;
+      const {tex}=createBasinTextures("acid",p.seed);
+      basinMat=new BABYLON.StandardMaterial("acidMat",scene);
+      basinMat.diffuseTexture=tex;
+      basinMat.emissiveTexture=tex;
+      basinMat.diffuseColor=new BABYLON.Color3(0.45,0.62,0.12);
+      basinMat.emissiveColor=new BABYLON.Color3(0.08,0.14,0.02);
+      basinMat.specularColor=new BABYLON.Color3(0.65,0.85,0.22);
+      basinMat.alpha=0.92;
+      acid.material=basinMat;
+      acid.freezeWorldMatrix();
+      basinMesh=acid;
     }else if(currentPlanet.basin==="ice"){
       const ice=BABYLON.MeshBuilder.CreateGround("ice-basin",{width:size,height:size},scene);
       ice.parent=worldRoot;ice.position.y=currentPlanet.basinLevel??-9.5;ice.isPickable=false;
@@ -1678,6 +2101,7 @@
       basinMat.alpha=0.86;
       ice.material=basinMat;
       ice.freezeWorldMatrix();
+      basinMesh=ice;
     }
     createVolumetricFog(p);
     createGrassField(p);
@@ -1760,21 +2184,24 @@
       star.material=spaceStarMat;star.isPickable=false;
     }
 
-    // Blazing central Sun framed far behind the colossal planets
+    // Blazing central Sun colored & scaled for the active star system
+    const sysInfo=systemById(p.systemId);
+    state.systemId=sysInfo.id;
+    state.visitedSystems.add(sysInfo.id);
     solarGroup=new BABYLON.TransformNode("central-sun",scene);
     solarGroup.parent=worldRoot;
     solarGroup.position.set(0,1450,-7200);
-    const sunSphere=BABYLON.MeshBuilder.CreateSphere("sun-core",{diameter:920,segments:36},scene);
+    const sunSphere=BABYLON.MeshBuilder.CreateSphere("sun-core",{diameter:920*(sysInfo.sunScale||1),segments:36},scene);
     sunSphere.parent=solarGroup;sunSphere.isPickable=false;
     const sunCoreMat=new BABYLON.StandardMaterial("sunCoreMat-"+p.id,scene);
     const sunTex=new BABYLON.Texture(TEX_BASE+"2k_sun.jpg",scene);
     sunCoreMat.emissiveTexture=sunTex;sunCoreMat.diffuseTexture=sunTex;
-    sunCoreMat.emissiveColor=new BABYLON.Color3(0.32,0.18,0.04);
+    sunCoreMat.emissiveColor=new BABYLON.Color3(sysInfo.sunTint[0],sysInfo.sunTint[1],sysInfo.sunTint[2]);
     sunCoreMat.disableLighting=true;sunCoreMat.fogEnabled=false;
     sunSphere.material=sunCoreMat;
     solarCoronaMats=[];
-    [{d:1200,c:[1.0,0.72,0.28],a:0.38},{d:1680,c:[1.0,0.48,0.14],a:0.2},{d:2320,c:[1.0,0.36,0.1],a:0.09}].forEach((layer,idx)=>{
-      const shell=BABYLON.MeshBuilder.CreateSphere(`sun-corona-${idx}`,{diameter:layer.d,segments:20},scene);
+    sysInfo.corona.forEach((layer,idx)=>{
+      const shell=BABYLON.MeshBuilder.CreateSphere(`sun-corona-${idx}`,{diameter:layer.d*(sysInfo.sunScale||1),segments:20},scene);
       shell.parent=solarGroup;shell.isPickable=false;
       const cm=new BABYLON.StandardMaterial(`coronaMat-${p.id}-${idx}`,scene);
       cm.emissiveColor=new BABYLON.Color3(layer.c[0],layer.c[1],layer.c[2]);
@@ -1796,6 +2223,52 @@
       orbitalAsteroids.push({mesh:rock,spin:(rand()-0.5)*0.4});
     }
     spaceZone="surface";
+
+    // Curved home-planet globe revealed beneath the ship when exiting into orbit/space
+    surfacePropsHidden=false;homeGlobeAnchor=null;
+    homeGlobe=BABYLON.MeshBuilder.CreateSphere(`homeGlobe-${p.id}`,{diameter:HOME_GLOBE_R*2,segments:64},scene);
+    homeGlobe.parent=worldRoot;
+    homeGlobe.position.set(0,-HOME_GLOBE_R-260,0);
+    homeGlobe.isPickable=false;
+    homeGlobeMat=new BABYLON.StandardMaterial(`homeGlobeMat-${p.id}`,scene);
+    const hgTex=new BABYLON.Texture(p.planetTex,scene);
+    hgTex.level=1.2;
+    homeGlobeMat.diffuseTexture=hgTex;
+    homeGlobeMat.emissiveTexture=hgTex;
+    homeGlobeMat.emissiveColor=new BABYLON.Color3(0,0,0); // keep crisp real 2K planet detail
+    homeGlobeMat.disableLighting=true;
+    homeGlobeMat.specularColor=new BABYLON.Color3(0,0,0);
+    homeGlobeMat.fogEnabled=false;
+    homeGlobeMat.alpha=0;
+    homeGlobe.material=homeGlobeMat;
+    // Inner glowing atmospheric limb tracing the curved horizon
+    const hAtmo=BABYLON.MeshBuilder.CreateSphere(`homeAtmo-${p.id}`,{diameter:HOME_GLOBE_R*2*1.032,segments:48},scene);
+    hAtmo.parent=homeGlobe;hAtmo.isPickable=false;
+    homeAtmoMat=new BABYLON.StandardMaterial(`homeAtmoMat-${p.id}`,scene);
+    homeAtmoMat.emissiveColor=BABYLON.Color3.FromHexString(p.skyHorizon||p.starColor||"#8ed8ff");
+    homeAtmoMat.diffuseColor=new BABYLON.Color3(0,0,0);
+    homeAtmoMat.disableLighting=true;homeAtmoMat.fogEnabled=false;homeAtmoMat.alpha=0;
+    homeAtmoMat.backFaceCulling=false;
+    hAtmo.material=homeAtmoMat;
+    // Outer soft atmospheric halo in deep space
+    const hHalo=BABYLON.MeshBuilder.CreateSphere(`homeHalo-${p.id}`,{diameter:HOME_GLOBE_R*2*1.078,segments:36},scene);
+    hHalo.parent=homeGlobe;hHalo.isPickable=false;
+    homeHaloMat=new BABYLON.StandardMaterial(`homeHaloMat-${p.id}`,scene);
+    homeHaloMat.emissiveColor=BABYLON.Color3.FromHexString(p.starColor||p.skyHorizon||"#9be5ff");
+    homeHaloMat.diffuseColor=new BABYLON.Color3(0,0,0);
+    homeHaloMat.disableLighting=true;homeHaloMat.fogEnabled=false;homeHaloMat.alpha=0;
+    hHalo.material=homeHaloMat;
+    homeRingMat=null;
+    if(p.ring){
+      const hRing=BABYLON.MeshBuilder.CreateTorus(`homeRing-${p.id}`,{diameter:HOME_GLOBE_R*3.6,thickness:210,tessellation:72},scene);
+      hRing.parent=homeGlobe;hRing.scaling.y=0.035;hRing.rotation.x=0.22;hRing.rotation.z=0.18;hRing.isPickable=false;
+      homeRingMat=new BABYLON.StandardMaterial(`homeRingMat-${p.id}`,scene);
+      homeRingMat.diffuseColor=new BABYLON.Color3(0.65,0.85,1.0);
+      homeRingMat.emissiveColor=new BABYLON.Color3(0.32,0.58,0.86);
+      homeRingMat.fogEnabled=false;homeRingMat.alpha=0;
+      hRing.material=homeRingMat;
+    }
+    homeGlobe.setEnabled(false);
 
     createSkyPlanets();
     createTerrain();
@@ -1834,7 +2307,7 @@
     }
     spawnTimer=14; // grace period after arriving
     shipPhys.pulseTarget=null;
-    if(gpsPlanetIndex===index)gpsPlanetIndex=null;
+    if(gpsPlanetIndex===index||(gpsPlanetIndex!==null&&PLANETS[gpsPlanetIndex]?.systemId!==p.systemId))gpsPlanetIndex=null;
     clearWaypoint(true);
     if(landingPad)landingPad.setEnabled(false);
     if(dustRing)dustRing.setEnabled(false);
@@ -2132,11 +2605,18 @@
         const prox=1-alt/16;
         dustRing.position.set(shipRoot.position.x,groundY+0.18,shipRoot.position.z);
         dustRing.scaling.set(0.65+phase*1.75,0.2,0.65+phase*1.75);
-        dustMat.emissiveColor=currentPlanet.id==="ignis"
+        const ds=currentPlanet.texStyle||currentPlanet.id;
+        dustMat.emissiveColor=(ds==="volcanic"||ds==="obsidian")
           ?new BABYLON.Color3(0.95,0.48,0.22)
-          :currentPlanet.id==="glacies"
+          :ds==="snow"
             ?new BABYLON.Color3(0.82,0.92,1.0)
-            :new BABYLON.Color3(0.62,0.75,0.65);
+            :ds==="desert"
+              ?new BABYLON.Color3(0.9,0.72,0.46)
+              :ds==="toxic"
+                ?new BABYLON.Color3(0.75,0.88,0.3)
+                :ds==="spore"
+                  ?new BABYLON.Color3(0.78,0.52,0.96)
+                  :new BABYLON.Color3(0.62,0.75,0.65);
         dustMat.alpha=(1-phase)*0.55*prox*(shipPhys.autoLanding?1.25:0.9);
       }
     }
@@ -2182,13 +2662,13 @@
       if(sp)startPulseDrive(sp);
     }
     if(e.code==="KeyI"){ // I toggles the inventory
-      if(!$("panelWrap").classList.contains("hidden")&&openPanelType==="inventory"){$("panelWrap").classList.add("hidden");openMapCanvasRef=null;openSystemCanvasRef=null;}
+      if(!$("panelWrap").classList.contains("hidden")&&openPanelType==="inventory"){$("panelWrap").classList.add("hidden");openMapCanvasRef=null;openSystemCanvasRef=null;openGalaxyCanvasRef=null;}
       else openPanel("inventory");
     }
     if(e.code==="KeyC"&&!state.flying)openPanel("craft"); // C descends while flying
     if(e.code==="KeyJ")openPanel("discoveries");
     if(e.code==="KeyM"){
-      if(!$("panelWrap").classList.contains("hidden")&&openPanelType==="map"){$("panelWrap").classList.add("hidden");openMapCanvasRef=null;openSystemCanvasRef=null;}
+      if(!$("panelWrap").classList.contains("hidden")&&openPanelType==="map"){$("panelWrap").classList.add("hidden");openMapCanvasRef=null;openSystemCanvasRef=null;openGalaxyCanvasRef=null;}
       else openPanel("map");
     }
     if(e.code==="Escape"&&performance.now()-lastUnlockAt>300)togglePause();
@@ -2821,7 +3301,7 @@
     {title:"THE QUIET<br>FRONTIER",text:"Survey the surface. Recover ferrite (G at mineral deposits) to restore your scanner relay.",goal:3,label:"FERRITE COLLECTED",value:()=>state.stats.ferrite},
     {title:"ORGANIC<br>RESERVES",text:"Harvest flora (G near plants) for carbon. Carbon feeds O₂ canisters and med injectors.",goal:4,label:"CARBON HARVESTED",value:()=>state.stats.carbon},
     {title:"HOSTILE<br>BIOME",text:"Predators emerge from the wilds. Eliminate 5 hostiles (LMB to fire · hold RMB to aim).",goal:5,label:"HOSTILES ELIMINATED",value:()=>state.stats.kills},
-    {title:"SYSTEM<br>SURVEYOR",text:"Fly the Ranger to every world of the Lysara system.",goal:3,label:"WORLDS VISITED",value:()=>state.visitedPlanets.size}
+    {title:"SYSTEM<br>SURVEYOR",text:"Fly the Ranger across 3 worlds of the frontier galaxy.",goal:3,label:"WORLDS VISITED",value:()=>state.visitedPlanets.size}
   ];
   function updateObjective(){
     let d=DIRECTIVES[state.directive];
@@ -2873,11 +3353,16 @@
     if(!$("panelWrap").classList.contains("hidden")){
       if(openMapCanvasRef)drawSurfaceMap(openMapCanvasRef);
       if(openSystemCanvasRef)drawSystemMap(openSystemCanvasRef);
+      if(openGalaxyCanvasRef)drawGalaxyMap(openGalaxyCanvasRef);
     }
     if(basinMat&&currentPlanet.basin==="lava"){
       const glow=0.72+Math.sin(time*1.6)*0.28;
       basinMat.emissiveColor.set(0.08*glow,0.015*glow,0);
       if(basinMat.emissiveTexture){basinMat.emissiveTexture.uOffset=(time*0.012)%1;basinMat.emissiveTexture.vOffset=(time*0.007)%1;}
+    }else if(basinMat&&currentPlanet.basin==="acid"){
+      const glow=0.78+Math.sin(time*1.9)*0.22;
+      basinMat.emissiveColor.set(0.09*glow,0.16*glow,0.02*glow);
+      if(basinMat.emissiveTexture){basinMat.emissiveTexture.uOffset=(time*0.008)%1;basinMat.emissiveTexture.vOffset=(time*0.005)%1;}
     }
     fauna.forEach((o,i)=>{o.position.x+=Math.sin(time*.25+i)*dt*.08;o.position.z+=Math.cos(time*.2+i)*dt*.08;o.position.y=walkHeight(o.position.x,o.position.z);});
     targetScanTimer-=dt;
@@ -2918,6 +3403,7 @@
       const shade=Math.max(0.45,Math.min(1.45,0.92+h*0.006+hs));
       let r=base.r*255*shade,g=base.g*255*shade,b=base.b*255*shade;
       if(planet.basin==="lava"&&h<(planet.basinLevel??-10.5)){r=245;g=88+Math.sin(wx*0.08)*20;b=24;}
+      else if(planet.basin==="acid"&&h<(planet.basinLevel??-9.8)){r=165;g=218+Math.sin(wx*0.09)*18;b=42;}
       else if(planet.basin==="ice"&&h<(planet.basinLevel??-9.5)){r=82;g=168;b=222;}
       const i=(py*size+px)*4;
       img.data[i]=Math.min(255,r);img.data[i+1]=Math.min(255,g);img.data[i+2]=Math.min(255,b);img.data[i+3]=255;
@@ -2989,6 +3475,37 @@
     // Fade fog out to crystal-clear space vacuum
     scene.fogDensity=currentPlanet.fogDensity*envFogMul()*(1-spaceT);
     updateVolumetricFog(dt,spaceT);
+    // Smoothly cross-fade flat playable terrain into the giant curved home-planet sphere as you climb into space
+    const roundT=Math.max(0,Math.min(1,(alt-105)/145));
+    const rEase=roundT*roundT*(3-2*roundT);
+    const flatFade=sstep(0.15,0.70,roundT);
+    if(terrain){terrain.visibility=1-flatFade;terrain.isVisible=flatFade<0.99;}
+    if(basinMesh){basinMesh.visibility=1-flatFade;basinMesh.isVisible=flatFade<0.99;}
+    const hideProps=roundT>0.74;
+    if(hideProps!==surfacePropsHidden){
+      surfacePropsHidden=hideProps;
+      if(grassField&&grassField.meshes)grassField.meshes.forEach(m=>{if(m&&!m.isDisposed?.())m.setEnabled(!hideProps);});
+      propModels.forEach(md=>{if(md.meshes)md.meshes.forEach(m=>{if(m&&!m.isDisposed?.())m.setEnabled(!hideProps);});});
+      coverModels.forEach(md=>{if(md.meshes)md.meshes.forEach(m=>{if(m&&!m.isDisposed?.())m.setEnabled(!hideProps);});});
+    }
+    if(homeGlobe){
+      const showGlobe=roundT>0.01;
+      homeGlobe.setEnabled(showGlobe);
+      if(showGlobe){
+        if(!homeGlobeAnchor){
+          homeGlobeAnchor={x:activePos.x,y:gY,z:activePos.z};
+          homeGlobe.position.set(homeGlobeAnchor.x,homeGlobeAnchor.y-HOME_GLOBE_R-140,homeGlobeAnchor.z);
+        }
+        homeGlobe.rotation.y+=dt*0.008;
+        const gAlpha=sstep(0.0,0.52,roundT);
+        if(homeGlobeMat)homeGlobeMat.alpha=gAlpha;
+        if(homeAtmoMat)homeAtmoMat.alpha=gAlpha*0.32;
+        if(homeHaloMat)homeHaloMat.alpha=gAlpha*0.16;
+        if(homeRingMat)homeRingMat.alpha=gAlpha*0.52;
+      }else{
+        homeGlobeAnchor=null;
+      }
+    }
     // Brighten twinkling stars in space
     if(spaceStarMat)spaceStarMat.alpha=Math.max(0.14+spaceT*0.86,0.14+env.night*0.8);
     // On the surface: neighbor planets & sun appear tiny and subtle (like distant stars/moons)
@@ -3023,7 +3540,7 @@
       spaceZone=nextZone;
       if($("sectorReadout")){
         $("sectorReadout").textContent=nextZone==="space"
-          ?"DEEP SPACE / LYSARA SYSTEM"
+          ?`DEEP SPACE / ${systemById(currentPlanet.systemId).name} SYSTEM`
           :nextZone==="orbit"
             ?`LOW ORBIT / ${currentPlanet.name}`
             :currentPlanet.sector;
@@ -3170,56 +3687,126 @@
   function drawSystemMap(canvasEl){
     if(!canvasEl)return;
     const ctx=canvasEl.getContext("2d"),W=canvasEl.width,H=canvasEl.height,cx=W/2,cy=H/2;
+    const sys=systemById(currentPlanet.systemId);
+    const sysPlanets=PLANETS.map((p,idx)=>({p,idx})).filter(x=>x.p.systemId===sys.id);
     ctx.clearRect(0,0,W,H);
     // Background stars
     ctx.fillStyle="rgba(220,245,250,0.45)";
-    for(let i=0;i<36;i++){const sx=((i*137.5)%W),sy=((i*93.7)%H);ctx.fillRect(sx,sy,1.4,1.4);}
-    // Central Lysara star
-    const sg=ctx.createRadialGradient(cx,cy,3,cx,cy,34);
-    sg.addColorStop(0,"#fff7d6");sg.addColorStop(0.35,"#ffd27a");sg.addColorStop(1,"rgba(255,150,50,0)");
-    ctx.fillStyle=sg;ctx.beginPath();ctx.arc(cx,cy,34,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle="#fff2c2";ctx.beginPath();ctx.arc(cx,cy,12,0,Math.PI*2);ctx.fill();
+    for(let i=0;i<42;i++){const sx=((i*137.5)%W),sy=((i*93.7)%H);ctx.fillRect(sx,sy,1.4,1.4);}
+    // Central star colored for active star system
+    const sg=ctx.createRadialGradient(cx,cy,3,cx,cy,36*(sys.sunScale||1));
+    sg.addColorStop(0,sys.mapGrad[0]);sg.addColorStop(0.35,sys.mapGrad[1]);sg.addColorStop(1,sys.mapGrad[2]);
+    ctx.fillStyle=sg;ctx.beginPath();ctx.arc(cx,cy,36*(sys.sunScale||1),0,Math.PI*2);ctx.fill();
+    ctx.fillStyle=sys.mapGrad[0];ctx.beginPath();ctx.arc(cx,cy,12*(sys.sunScale||1),0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="rgba(5,9,11,0.55)";ctx.fillRect(cx-24,cy-6,48,12);
+    ctx.fillStyle="rgba(245,248,245,0.88)";ctx.font="700 8px 'IBM Plex Mono'";ctx.textAlign="center";
+    ctx.fillText(sys.name,cx,cy+3);
     const orbits=[
-      {rx:86,ry:32,speed:0.24,offset:0.6,r:10,color:"#5ca88e"},
-      {rx:148,ry:52,speed:0.16,offset:2.4,r:12,color:"#d96a3a"},
-      {rx:212,ry:74,speed:0.11,offset:4.3,r:13,color:"#70b8f0",ring:true}
+      {rx:88,ry:32,speed:0.24,offset:0.6,r:10},
+      {rx:150,ry:52,speed:0.16,offset:2.4,r:12},
+      {rx:214,ry:74,speed:0.11,offset:4.3,r:13}
     ];
     canvasEl._planetNodes=[];
-    const nodePos=[];
-    orbits.forEach((o,i)=>{
-      const p=PLANETS[i];
-      ctx.strokeStyle=i===state.planetIndex?"rgba(155,235,215,0.5)":"rgba(180,220,215,0.18)";
+    const nodePos=new Map();
+    sysPlanets.forEach(({p,idx},localIdx)=>{
+      const o=orbits[localIdx]||orbits[orbits.length-1];
+      ctx.strokeStyle=idx===state.planetIndex?"rgba(155,235,215,0.5)":"rgba(180,220,215,0.18)";
       ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(cx,cy,o.rx,o.ry,0,0,Math.PI*2);ctx.stroke();
       const ang=o.offset+time*o.speed;
       const px=cx+Math.cos(ang)*o.rx,py=cy+Math.sin(ang)*o.ry;
-      nodePos.push({x:px,y:py,r:o.r,index:i});
+      nodePos.set(idx,{x:px,y:py,r:o.r,index:idx,planet:p,color:p.starColor||p.ground});
     });
     // Dashed GPS route line between current planet and GPS-selected planet
     const routeIdx=gpsPlanetIndex!==null&&gpsPlanetIndex!==state.planetIndex?gpsPlanetIndex:null;
-    if(routeIdx!==null&&nodePos[state.planetIndex]&&nodePos[routeIdx]){
-      const a=nodePos[state.planetIndex],b=nodePos[routeIdx];
+    if(routeIdx!==null&&nodePos.has(state.planetIndex)&&nodePos.has(routeIdx)){
+      const a=nodePos.get(state.planetIndex),b=nodePos.get(routeIdx);
       ctx.save();ctx.strokeStyle="#6ef2ff";ctx.lineWidth=1.8;ctx.setLineDash([5,4]);
       ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.restore();
     }
-    nodePos.forEach((np,i)=>{
-      const o=orbits[i],p=PLANETS[i];
-      if(o.ring){
+    nodePos.forEach((np,idx)=>{
+      const p=np.planet;
+      if(p.ring){
         ctx.strokeStyle="rgba(165,220,255,0.65)";ctx.lineWidth=2;
-        ctx.beginPath();ctx.ellipse(np.x,np.y,o.r*1.85,o.r*0.55,-0.35,0,Math.PI*2);ctx.stroke();
+        ctx.beginPath();ctx.ellipse(np.x,np.y,np.r*1.85,np.r*0.55,-0.35,0,Math.PI*2);ctx.stroke();
       }
-      ctx.fillStyle=o.color;ctx.beginPath();ctx.arc(np.x,np.y,o.r,0,Math.PI*2);ctx.fill();
-      if(i===state.planetIndex){
+      ctx.fillStyle=np.color;ctx.beginPath();ctx.arc(np.x,np.y,np.r,0,Math.PI*2);ctx.fill();
+      if(idx===state.planetIndex){
         ctx.strokeStyle="#9ff5dc";ctx.lineWidth=2;
-        ctx.beginPath();ctx.arc(np.x,np.y,o.r+5+Math.sin(time*4)*1.5,0,Math.PI*2);ctx.stroke();
-      }else if(i===gpsPlanetIndex){
+        ctx.beginPath();ctx.arc(np.x,np.y,np.r+5+Math.sin(time*4)*1.5,0,Math.PI*2);ctx.stroke();
+      }else if(idx===gpsPlanetIndex){
         ctx.strokeStyle="#6ef2ff";ctx.lineWidth=2;
-        ctx.beginPath();ctx.arc(np.x,np.y,o.r+5+Math.sin(time*5)*1.5,0,Math.PI*2);ctx.stroke();
+        ctx.beginPath();ctx.arc(np.x,np.y,np.r+5+Math.sin(time*5)*1.5,0,Math.PI*2);ctx.stroke();
       }
-      const sp=skyPlanets.find(x=>x.planetIndex===i);
+      const sp=skyPlanets.find(x=>x.planetIndex===idx);
       const kmLabel=sp?` (${(sp.mesh.getAbsolutePosition().length()/100).toFixed(0)} KM)`:"";
       ctx.fillStyle="#e2f2ec";ctx.font="bold 9px 'IBM Plex Mono'";ctx.textAlign="center";
-      ctx.fillText(p.name+kmLabel,np.x,np.y-o.r-8);
-      canvasEl._planetNodes.push({x:np.x,y:np.y,r:o.r+12,index:i});
+      ctx.fillText(p.name+kmLabel,np.x,np.y-np.r-8);
+      canvasEl._planetNodes.push({x:np.x,y:np.y,r:np.r+12,index:idx});
+    });
+  }
+  function drawGalaxyMap(canvasEl){
+    if(!canvasEl)return;
+    const ctx=canvasEl.getContext("2d"),W=canvasEl.width,H=canvasEl.height;
+    ctx.clearRect(0,0,W,H);
+    // Subtle nebula wash & deep-field stars
+    const nb=ctx.createLinearGradient(0,0,W,H);
+    nb.addColorStop(0,"rgba(18,42,58,0.45)");
+    nb.addColorStop(0.5,"rgba(36,22,42,0.30)");
+    nb.addColorStop(1,"rgba(16,38,68,0.48)");
+    ctx.fillStyle=nb;ctx.fillRect(0,0,W,H);
+    for(let i=0;i<90;i++){
+      const sx=((i*193.3+17)%W),sy=((i*71.9+29)%H),sz=i%9===0?1.8:1.1;
+      ctx.fillStyle=i%11===0?"rgba(180,220,255,0.65)":"rgba(225,240,238,0.35)";
+      ctx.fillRect(sx,sy,sz,sz);
+    }
+    // Distance grid rings
+    ctx.strokeStyle="rgba(140,207,192,0.08)";ctx.lineWidth=1;
+    for(let r=60;r<=260;r+=65){ctx.beginPath();ctx.arc(W*0.5,H*0.5,r,0,Math.PI*2);ctx.stroke();}
+    // Hyperjump lanes labeled in light-years (LY)
+    const pairs=[["lysara","veyra"],["veyra","nyx"],["lysara","nyx"]];
+    pairs.forEach(([aId,bId])=>{
+      const a=systemById(aId),b=systemById(bId);
+      const ax=a.mapX*W,ay=a.mapY*H,bx=b.mapX*W,by=b.mapY*H;
+      const isSelected=(aId===state.systemId&&bId===selectedGalaxySysId)||(bId===state.systemId&&aId===selectedGalaxySysId);
+      ctx.save();
+      ctx.strokeStyle=isSelected?"rgba(217,174,104,0.88)":"rgba(140,207,192,0.28)";
+      ctx.lineWidth=isSelected?2:1.2;
+      ctx.setLineDash(isSelected?[7,4]:[4,6]);
+      ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.stroke();
+      ctx.restore();
+      const mx=(ax+bx)/2,my=(ay+by)/2;
+      const ly=systemDistanceLY(aId,bId);
+      ctx.fillStyle="rgba(5,9,11,0.82)";ctx.fillRect(mx-21,my-8,42,15);
+      ctx.strokeStyle=isSelected?"rgba(217,174,104,0.6)":"rgba(88,125,117,0.45)";ctx.strokeRect(mx-21,my-8,42,15);
+      ctx.fillStyle=isSelected?"#e6c687":"#8ccfc0";ctx.font="600 8px 'IBM Plex Mono'";ctx.textAlign="center";
+      ctx.fillText(`${ly} LY`,mx,my+3);
+    });
+    // Render star nodes
+    canvasEl._sysNodes=[];
+    STAR_SYSTEMS.forEach(sys=>{
+      const sx=sys.mapX*W,sy=sys.mapY*H;
+      const isHere=sys.id===state.systemId;
+      const isSel=sys.id===selectedGalaxySysId;
+      const gR=26*(sys.sunScale||1);
+      const sg=ctx.createRadialGradient(sx,sy,2,sx,sy,gR);
+      sg.addColorStop(0,sys.mapGrad[0]);sg.addColorStop(0.4,sys.mapGrad[1]);sg.addColorStop(1,sys.mapGrad[2]);
+      ctx.fillStyle=sg;ctx.beginPath();ctx.arc(sx,sy,gR,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle=sys.mapGrad[0];ctx.beginPath();ctx.arc(sx,sy,7*(sys.sunScale||1),0,Math.PI*2);ctx.fill();
+      if(isHere){
+        ctx.strokeStyle="#8ccfc0";ctx.lineWidth=2;
+        ctx.beginPath();ctx.arc(sx,sy,16+Math.sin(time*4)*1.6,0,Math.PI*2);ctx.stroke();
+      }else if(isSel){
+        ctx.strokeStyle="#d9ae68";ctx.lineWidth=1.8;
+        ctx.beginPath();ctx.arc(sx,sy,16+Math.sin(time*5)*1.4,0,Math.PI*2);ctx.stroke();
+      }
+      ctx.fillStyle="#e6f2ee";ctx.font="700 10px 'IBM Plex Mono'";ctx.textAlign="center";
+      ctx.fillText(`${sys.name} · ${sys.sector}`,sx,sy-21);
+      const subTxt=isHere?"CURRENT SYSTEM":`${systemDistanceLY(state.systemId,sys.id)} LY · ${sys.starType}`;
+      const subW=Math.max(76,subTxt.length*5.4);
+      ctx.fillStyle="rgba(5,9,11,0.78)";ctx.fillRect(sx-subW/2,sy+20,subW,13);
+      ctx.fillStyle=isHere?"#8ccfc0":"#9bb0a9";ctx.font="500 8px 'IBM Plex Mono'";
+      ctx.fillText(subTxt,sx,sy+29);
+      canvasEl._sysNodes.push({x:sx,y:sy,r:28,id:sys.id});
     });
   }
   /* ---------- cockpit dashboard (glass panes) ---------- */
@@ -3488,7 +4075,7 @@
   function openPanel(type, mapTab=null){
     const wrap=$("panelWrap"),modal=$("modalContent");wrap.classList.remove("hidden");
     unlockPointer(); // free the cursor for the panel (closing it: click the game to re-capture)
-    openMapCanvasRef=null;openSystemCanvasRef=null;
+    openMapCanvasRef=null;openSystemCanvasRef=null;openGalaxyCanvasRef=null;
     if(type==="map"&&mapTab)activeMapTab=mapTab;
     let html=`<button class="modal-close" id="closeModal">CLOSE ✕</button>`;
     openPanelType=type;
@@ -3534,14 +4121,28 @@
     }else if(type==="loot"){
       html+=lootPanelHTML();
     }else{
-      html+=`<div class="eyebrow">CARTOGRAPHY / NAVIGATION</div><h2>${activeMapTab==="surface"?`${currentPlanet.name} SURFACE MAP`:"LYSARA SYSTEM"}</h2>
-      <div class="map-tabs"><button id="tabSurface" class="${activeMapTab==="surface"?"active":""}">SURFACE MAP</button><button id="tabSystem" class="${activeMapTab==="system"?"active":""}">SYSTEM MAP</button></div>`;
+      const curSys=systemById(currentPlanet.systemId);
+      const sysPlanets=PLANETS.map((p,i)=>({p,i})).filter(x=>x.p.systemId===curSys.id);
+      const coresAvail=totalItem("Quantum Core");
+      const titleTxt=activeMapTab==="surface"?`${currentPlanet.name} SURFACE MAP`:activeMapTab==="galaxy"?"GALAXY MAP":`${curSys.name} SYSTEM`;
+      html+=`<div class="eyebrow">CARTOGRAPHY / NAVIGATION · ${curSys.sector}</div><h2>${titleTxt}</h2>
+      <div class="map-tabs"><button id="tabSurface" class="${activeMapTab==="surface"?"active":""}">SURFACE MAP</button><button id="tabSystem" class="${activeMapTab==="system"?"active":""}">SYSTEM MAP</button><button id="tabGalaxy" class="${activeMapTab==="galaxy"?"active":""}">GALAXY MAP</button></div>`;
       if(activeMapTab==="surface"){
         html+=surfaceMapHTML();
+      }else if(activeMapTab==="galaxy"){
+        html+=`<canvas id="galaxyMapCanvas" class="system-map-canvas galaxy-map-canvas" width="520" height="215"></canvas>
+        <p class="sub" style="margin-top:0">Interstellar jump drive requires <b>${HYPERJUMP_FUEL}% Fuel</b> + <b>${HYPERJUMP_CORES} Quantum Core</b>. Available: <b>${Math.round(shipSys.fuel)}% Fuel</b> · <b>${coresAvail} Quantum Core${coresAvail===1?"":"s"}</b>.</p>`;
+        STAR_SYSTEMS.forEach(sys=>{
+          const isHere=sys.id===state.systemId;
+          const ly=systemDistanceLY(state.systemId,sys.id);
+          const worlds=PLANETS.filter(p=>p.systemId===sys.id);
+          const canJump=!isHere&&!shipSys.crashed&&shipSys.fuel>=HYPERJUMP_FUEL&&coresAvail>=HYPERJUMP_CORES;
+          html+=`<div class="modal-row planet-row galaxy-row${sys.id===selectedGalaxySysId&&!isHere?" selected":""}"><div class="planet-row-info"><div class="star-thumb" style="background:radial-gradient(circle at 35% 35%,${sys.mapGrad[0]},${sys.mapGrad[1]} 55%,rgba(0,0,0,0.9));box-shadow:0 0 14px ${sys.uiColor}88"></div><div>${sys.name} · ${sys.sector}${state.visitedSystems.has(sys.id)?` <span style="color:var(--mint);font-size:8px">• VISITED</span>`:""}<small>${sys.starType}${isHere?" • CURRENT SYSTEM":` • ${ly} LY AWAY`}</small><small>${sys.desc}</small><div class="sys-worlds">${worlds.map(w=>`<span class="sys-pill"><i style="background:${w.starColor||w.ground}"></i>${w.name}</span>`).join("")}</div></div></div>${isHere?`<span class="planet-badge">CURRENT</span>`:`<div class="planet-btns"><button class="hyperjump-btn" data-jump="${sys.id}" ${canJump?"":"disabled"} title="Costs ${HYPERJUMP_FUEL}% fuel + ${HYPERJUMP_CORES} Quantum Core">HYPERJUMP<small>${HYPERJUMP_FUEL}% FUEL + ${HYPERJUMP_CORES} CORE</small></button></div>`}</div>`;
+        });
       }else{
         html+=`<canvas id="systemMapCanvas" class="system-map-canvas" width="520" height="190"></canvas>
-        <p class="sub" style="margin-top:0">Planets are far apart across deep space. Use <b>SET GPS</b> + fly / <b>[H] PULSE DRIVE</b> for real travel, or <b>WARP</b> instantly.</p>`;
-        PLANETS.forEach((p,i)=>{
+        <p class="sub" style="margin-top:0">${curSys.name} (${curSys.starType}). Use <b>SET GPS</b> + fly / <b>[H] PULSE DRIVE</b> for real travel, <b>WARP</b> within this system, or open <b>GALAXY MAP</b> to hyperjump.</p>`;
+        sysPlanets.forEach(({p,i})=>{
           const isCurrent=i===state.planetIndex;
           const isGps=i===gpsPlanetIndex;
           const sp=skyPlanets.find(x=>x.planetIndex===i);
@@ -3553,9 +4154,10 @@
     modal.innerHTML=html;
     bindExpeditionPanel(modal);
     if(type==="inventory")bindInventoryPanel(modal);
-    $("closeModal").onclick=()=>{wrap.classList.add("hidden");openMapCanvasRef=null;openSystemCanvasRef=null;};
+    $("closeModal").onclick=()=>{wrap.classList.add("hidden");openMapCanvasRef=null;openSystemCanvasRef=null;openGalaxyCanvasRef=null;};
     const tabS=$("tabSurface");if(tabS)tabS.onclick=()=>openPanel("map","surface");
     const tabSys=$("tabSystem");if(tabSys)tabSys.onclick=()=>openPanel("map","system");
+    const tabGal=$("tabGalaxy");if(tabGal)tabGal.onclick=()=>openPanel("map","galaxy");
     const sm=$("surfaceMapCanvas");
     if(sm){openMapCanvasRef=sm;bindSurfaceMap(sm);drawSurfaceMap(sm,true);}
     modal.querySelectorAll("[data-gps]").forEach(btn=>btn.onclick=()=>{
@@ -3574,16 +4176,32 @@
         const sx=(e.clientX-rect.left)*(sysC.width/rect.width);
         const sy=(e.clientY-rect.top)*(sysC.height/rect.height);
         const hit=(sysC._planetNodes||[]).find(n=>Math.hypot(sx-n.x,sy-n.y)<=n.r);
-        if(hit&&hit.index!==state.planetIndex){wrap.classList.add("hidden");openSystemCanvasRef=null;tryMapWarp(hit.index);}
+        if(hit&&hit.index!==state.planetIndex){wrap.classList.add("hidden");openSystemCanvasRef=null;openGalaxyCanvasRef=null;tryMapWarp(hit.index);}
       };
     }
-    modal.querySelectorAll("[data-warp]").forEach(btn=>btn.onclick=()=>{const idx=Number(btn.dataset.warp);wrap.classList.add("hidden");openSystemCanvasRef=null;tryMapWarp(idx);});
+    const galC=$("galaxyMapCanvas");
+    if(galC){
+      openGalaxyCanvasRef=galC;
+      drawGalaxyMap(galC);
+      galC.onclick=(e)=>{
+        const rect=galC.getBoundingClientRect();
+        const sx=(e.clientX-rect.left)*(galC.width/rect.width);
+        const sy=(e.clientY-rect.top)*(galC.height/rect.height);
+        const hit=(galC._sysNodes||[]).find(n=>Math.hypot(sx-n.x,sy-n.y)<=n.r);
+        if(hit){selectedGalaxySysId=hit.id;openPanel("map","galaxy");}
+      };
+    }
+    modal.querySelectorAll("[data-jump]").forEach(btn=>btn.onclick=()=>{
+      const sid=btn.dataset.jump;
+      if(hyperjumpToSystem(sid)){wrap.classList.add("hidden");openSystemCanvasRef=null;openGalaxyCanvasRef=null;}
+    });
+    modal.querySelectorAll("[data-warp]").forEach(btn=>btn.onclick=()=>{const idx=Number(btn.dataset.warp);wrap.classList.add("hidden");openSystemCanvasRef=null;openGalaxyCanvasRef=null;tryMapWarp(idx);});
     modal.querySelectorAll("[data-craft]").forEach(btn=>btn.onclick=()=>{craft(Number(btn.dataset.craft));openPanel("craft");});
     modal.querySelectorAll("[data-use]").forEach(btn=>btn.onclick=()=>{useItem(btn.dataset.use);openPanel("inventory");});
     modal.querySelectorAll("[data-rename]").forEach(btn=>btn.onclick=()=>{const d=state.discoveries[Number(btn.dataset.rename)];$("renameInput").value=d.customName;$("renameInput").dataset.index=btn.dataset.rename;});
     const save=$("saveName");if(save)save.onclick=()=>{const input=$("renameInput"),idx=Number(input.dataset.index);if(!input.value.trim()||!Number.isInteger(idx)||!state.discoveries[idx]){toast("SELECT A DISCOVERY AND ENTER A NAME");return;}state.discoveries[idx].customName=input.value.trim();toast("DISCOVERY NAME UPDATED");openPanel("discoveries");};
   }
-  $("panelWrap").addEventListener("click",e=>{if(e.target===$("panelWrap")){$("panelWrap").classList.add("hidden");openMapCanvasRef=null;openSystemCanvasRef=null;}});
+  $("panelWrap").addEventListener("click",e=>{if(e.target===$("panelWrap")){$("panelWrap").classList.add("hidden");openMapCanvasRef=null;openSystemCanvasRef=null;openGalaxyCanvasRef=null;}});
   document.querySelectorAll(".quick-nav button").forEach(b=>b.addEventListener("click",()=>openPanel(b.dataset.panel)));
   if($("openMapBtn"))$("openMapBtn").addEventListener("click",()=>openPanel("map","system"));
   if($("minimapBtn"))$("minimapBtn").addEventListener("click",()=>openPanel("map","surface"));
@@ -4418,6 +5036,8 @@
     if(!inShip){
       if(currentPlanet.basin==="lava"&&playerRoot.position.y<(currentPlanet.basinLevel??-10.5)+0.15){
         damagePlayer(24*dt,"MOLTEN LAVA",true);state.thermal=Math.max(0,state.thermal-30*dt);hazard="LAVA";
+      }else if(currentPlanet.basin==="acid"&&playerRoot.position.y<(currentPlanet.basinLevel??-9.8)+0.2){
+        damagePlayer(14*dt,"CORROSIVE ACID",true);hazard="ACID POOL";
       }
       if(state.oxygen<=0){damagePlayer(4*dt,"ASPHYXIATION",true);hazard="O₂ DEPLETED";}
       if(state.thermal<=0)hazard=sv.hazard==="COLD"?"FREEZING":"OVERHEATING"; // body temperature now drifts toward ambient
@@ -4501,7 +5121,7 @@
   Object.assign(ITEM_INFO,{
     "Fuel Cell":"+25% Ranger fuel · load at the ship (K)","Hull Plating":"Salvaged armour plate · field-patch the hull or craft Repair Kits",
     "Repair Kit":"+40% Ranger hull · use at the ship (K)","Weapon Mod":"Permanent +8% weapon damage (max 5)",
-    "Quantum Core":"Rare power core · synthesise Fuel Cells"});
+    "Quantum Core":"Hyperdrive core · powers interstellar HYPERJUMPs (M → GALAXY MAP) or Fuel synthesis"});
   const dmgMul=()=>1+0.08*(state.weaponMods||0);
   const atShip=()=>state.flying||(!!shipRoot&&!!playerRoot&&V3.Distance(playerRoot.position,shipRoot.position)<14);
   const SHIP_USABLE=new Set(["Fuel Cell","Repair Kit","Weapon Mod"]);
@@ -4620,8 +5240,36 @@
       $("fuelBar").style.width=shipSys.fuel+"%";$("fuelValue").textContent=Math.round(shipSys.fuel);
     }
   }
+  function totalItem(name){return (state.inventory[name]||0)+(state.cargo[name]||0);}
+  function consumeItem(name,qty){
+    let need=qty;
+    const fromSuit=Math.min(need,state.inventory[name]||0);
+    if(fromSuit>0){state.inventory[name]-=fromSuit;need-=fromSuit;}
+    const fromHold=Math.min(need,state.cargo[name]||0);
+    if(fromHold>0){state.cargo[name]-=fromHold;need-=fromHold;}
+    return need===0;
+  }
+  function hyperjumpToSystem(sysId){
+    if(sysId===state.systemId)return false;
+    if(shipSys.crashed){toast("RANGER DISABLED — REPAIR THE HULL BEFORE HYPERJUMP");return false;}
+    if(shipSys.fuel<HYPERJUMP_FUEL){toast(`HYPERJUMP NEEDS ${HYPERJUMP_FUEL}% FUEL — TANKS AT ${Math.round(shipSys.fuel)}%`);return false;}
+    if(totalItem("Quantum Core")<HYPERJUMP_CORES){toast(`HYPERJUMP NEEDS ${HYPERJUMP_CORES} QUANTUM CORE — SALVAGE OR CRAFT [C]`);return false;}
+    const targetIdx=PLANETS.findIndex(p=>p.systemId===sysId);
+    if(targetIdx<0)return false;
+    const ly=systemDistanceLY(state.systemId,sysId);
+    const sys=systemById(sysId);
+    consumeItem("Quantum Core",HYPERJUMP_CORES);
+    shipSys.fuel-=HYPERJUMP_FUEL;
+    shipPhys.pulseTarget=null;
+    const flash=$("warpFlash");
+    if(flash){flash.classList.add("active");setTimeout(()=>flash.classList.remove("active"),650);}
+    loadPlanet(targetIdx,false,true);
+    toast(`HYPERJUMP COMPLETE — ${sys.name} SYSTEM (${ly} LY)`);
+    return true;
+  }
   function tryMapWarp(idx){
     if(shipSys.crashed){toast("RANGER DISABLED — REPAIR THE HULL BEFORE WARPING");return;}
+    if(PLANETS[idx]?.systemId!==state.systemId){hyperjumpToSystem(PLANETS[idx].systemId);return;}
     if(shipSys.fuel<SHIP_SYS.warpCost){toast(`WARP NEEDS ${SHIP_SYS.warpCost}% FUEL — TANKS AT ${Math.round(shipSys.fuel)}%`);return;}
     shipSys.fuel-=SHIP_SYS.warpCost;
     loadPlanet(idx);
@@ -5476,6 +6124,29 @@
       {kind:"ground",behavior:"charger",name:"Rimeback Charger",url:DINO_BASE+"Stegosaurus.glb",height:2.6,yaw:0,tint:"#b9d4e6",hp:240,speed:7,damage:20,mass:450,radius:1.8,aggro:48,leap:false,weight:0.14,anims:DINO_ANIMS},
       {kind:"ground",behavior:"spitter",name:"Frost Weaver",url:EE_BASE+"Spider.glb",height:1.2,yaw:0,tint:"#9fdcff",hp:55,speed:6.5,damage:9,mass:60,radius:1.1,aggro:42,leap:false,weight:0.2,shot:"#9ff0ff",anims:SPIDER_ANIMS},
       {kind:"flyer",behavior:"swarm",group:4,name:"Hail Wasp",url:EE_BASE+"Wasp.glb",height:0.85,yaw:0,tint:"#cfe8ff",hp:20,speed:12,damage:5,mass:8,radius:0.6,aggro:55,hover:3,weight:0.14,anims:WASP_ANIMS}
+    ],
+    sahar:[
+      {kind:"ground",behavior:"charger",name:"Sandhorn Charger",url:DINO_BASE+"Triceratops.glb",height:2.5,yaw:0,tint:"#c49456",hp:235,speed:6.8,damage:23,mass:440,radius:1.7,aggro:50,leap:false,weight:0.14,anims:DINO_ANIMS},
+      {kind:"ground",behavior:"spitter",name:"Dune Scorpion",url:EE_BASE+"Spider.glb",height:1.2,yaw:0,tint:"#d9a354",hp:68,speed:6.6,damage:11,mass:62,radius:1.1,aggro:44,leap:false,weight:0.2,shot:"#ffd166",anims:SPIDER_ANIMS}
+    ],
+    kora:[
+      {kind:"ground",behavior:"spitter",name:"Caustic Weaver",url:EE_BASE+"Spider.glb",height:1.25,yaw:0,tint:"#b2d945",hp:78,speed:6.2,damage:13,mass:68,radius:1.1,aggro:46,leap:false,weight:0.24,shot:"#c8ff3d",anims:SPIDER_ANIMS},
+      {kind:"flyer",behavior:"swarm",group:3,name:"Sulfur Wasp",url:EE_BASE+"Wasp.glb",height:0.95,yaw:0,tint:"#a6cc3b",hp:28,speed:11.2,damage:7,mass:9,radius:0.6,aggro:55,hover:3,weight:0.16,anims:WASP_ANIMS}
+    ],
+    vespa:[
+      {kind:"ground",behavior:"spitter",name:"Crater Skitter",url:EE_BASE+"Spider.glb",height:1.15,yaw:0,tint:"#8c929e",hp:62,speed:7.2,damage:10,mass:52,radius:1.05,aggro:46,leap:false,weight:0.22,shot:"#a8d5ff",anims:SPIDER_ANIMS}
+    ],
+    aether:[
+      {kind:"ground",behavior:"charger",name:"Amethyst Charger",url:DINO_BASE+"Triceratops.glb",height:2.6,yaw:0,tint:"#9a6bd4",hp:250,speed:7.0,damage:24,mass:430,radius:1.7,aggro:50,leap:false,weight:0.14,anims:DINO_ANIMS},
+      {kind:"flyer",behavior:"swarm",group:3,name:"Spore Wasp",url:EE_BASE+"Wasp.glb",height:0.9,yaw:0,tint:"#e39eff",hp:30,speed:11.8,damage:7,mass:8,radius:0.6,aggro:56,hover:3.2,weight:0.16,anims:WASP_ANIMS}
+    ],
+    boreas:[
+      {kind:"ground",behavior:"charger",name:"Cobalt Plateback",url:DINO_BASE+"Stegosaurus.glb",height:2.7,yaw:0,tint:"#7cb1e0",hp:260,speed:6.8,damage:24,mass:470,radius:1.8,aggro:50,leap:false,weight:0.14,anims:DINO_ANIMS},
+      {kind:"ground",behavior:"spitter",name:"Glacial Weaver",url:EE_BASE+"Spider.glb",height:1.2,yaw:0,tint:"#8fd9ff",hp:72,speed:6.8,damage:12,mass:60,radius:1.1,aggro:44,leap:false,weight:0.2,shot:"#8cf2ff",anims:SPIDER_ANIMS}
+    ],
+    obsidian:[
+      {kind:"ground",behavior:"charger",name:"Obsidian Tyrant",url:DINO_BASE+"Trex.glb",height:3.7,yaw:0,tint:"#3a4257",hp:340,speed:6.2,damage:28,mass:740,radius:2.0,aggro:54,leap:false,weight:0.14,anims:DINO_ANIMS},
+      {kind:"flyer",behavior:"swarm",group:3,name:"Arc Wasp",url:EE_BASE+"Wasp.glb",height:0.95,yaw:0,tint:"#7ac6ff",hp:34,speed:12.4,damage:8,mass:9,radius:0.6,aggro:58,hover:3,weight:0.16,anims:WASP_ANIMS}
     ]
   };
   PLANETS.forEach(p=>{
@@ -5514,7 +6185,7 @@
   const CAT_ORDER=["resource","ammo","consumable","ship","rare"];
   const itemDef=n=>ITEM_DEFS[n]||{cat:"resource",code:n.slice(0,2),rarity:"common",stack:99};
   const stackOf=n=>itemDef(n).stack;
-  state.cargo={};
+  state.cargo={"Quantum Core":1}; // starter hyperdrive core loaded in the Ranger hold
   const invUI={view:"suit",tab:"all",sel:null};
 
   function slotsUsed(store){let n=0;for(const k in store)if(store[k]>0)n+=Math.ceil(store[k]/stackOf(k));return n;}
@@ -5729,6 +6400,7 @@
         const shade=Math.max(0.45,Math.min(1.45,0.92+h*0.006+(hp-h)*0.063));
         let r=base.r*255*shade,g=base.g*255*shade,b=base.b*255*shade;
         if(lava&&h<lvl){r=245;g=88+Math.sin(wx*0.08)*20;b=24;}
+        else if(p.basin==="acid"&&h<lvl){r=165;g=218+Math.sin(wx*0.09)*18;b=42;}
         else if(ice&&h<lvl){r=82;g=168;b=222;}
         const o=(py*HR+px)*4;d[o]=Math.min(255,r);d[o+1]=Math.min(255,g);d[o+2]=Math.min(255,b);d[o+3]=255;
       }
@@ -5739,7 +6411,7 @@
   function finishRegions(p,c){
     const RR=CART.regRes,ids=c.regIds,cv=document.createElement("canvas");cv.width=cv.height=RR;
     const ctx=cv.getContext("2d"),img=ctx.createImageData(RR,RR);
-    const tint=REGION_KEYS.map(k=>BABYLON.Color3.FromHexString(k==="valley"&&p.basin==="lava"?"#ff6a3a":k==="valley"&&p.basin==="ice"?"#9fe0ff":REGION_TINT[k]));
+    const tint=REGION_KEYS.map(k=>BABYLON.Color3.FromHexString(k==="valley"&&p.basin==="lava"?"#ff6a3a":k==="valley"&&p.basin==="acid"?"#b6eb3c":k==="valley"&&p.basin==="ice"?"#9fe0ff":REGION_TINT[k]));
     for(let j=0;j<RR;j++)for(let i=0;i<RR;i++){
       const s=j*RR+i,id=ids[s],o=s*4,col=id===255?new BABYLON.Color3(0.43,0.95,1):tint[id]||tint[0];
       const edge=(i>0&&ids[s-1]!==id)||(j>0&&ids[s-RR]!==id)||(i<RR-1&&ids[s+1]!==id)||(j<RR-1&&ids[s+RR]!==id);
@@ -6102,7 +6774,13 @@
   const PLANET_CLIMATE={
     lysara:{base:14,swing:8,phase:0,night:"#081521",sunset:"#ff9a5a",moonLight:"#9fb8d8",glow:2.8,motes:"#7dffd8",motesNight:true},
     ignis:{base:58,swing:12,phase:5,night:"#160704",sunset:"#ff6a2a",moonLight:"#d8a890",glow:1.5,motes:"#ffb070",motesNight:false},
-    glacies:{base:-30,swing:10,phase:11,night:"#050f1f",sunset:"#ffb0a0",moonLight:"#c0d8ff",glow:1.7,motes:"#bfe6ff",motesNight:true}
+    glacies:{base:-30,swing:10,phase:11,night:"#050f1f",sunset:"#ffb0a0",moonLight:"#c0d8ff",glow:1.7,motes:"#bfe6ff",motesNight:true},
+    sahar:{base:40,swing:18,phase:3,night:"#1c1009",sunset:"#ff9a4a",moonLight:"#d9c0a0",glow:1.2,motes:"#ffd090",motesNight:false},
+    kora:{base:32,swing:9,phase:7,night:"#101407",sunset:"#c4cc42",moonLight:"#b8c97a",glow:2.1,motes:"#c8f254",motesNight:true},
+    vespa:{base:-48,swing:36,phase:14,night:"#040508",sunset:"#ff8e66",moonLight:"#bcc5d4",glow:0.6,motes:"#d0d7e3",motesNight:false},
+    aether:{base:11,swing:8,phase:2,night:"#0c071c",sunset:"#d682ff",moonLight:"#c4b0ff",glow:3.0,motes:"#e09eff",motesNight:true},
+    boreas:{base:-38,swing:12,phase:9,night:"#040c1f",sunset:"#80c4ff",moonLight:"#a8d0ff",glow:1.8,motes:"#91f2ff",motesNight:true},
+    obsidian:{base:44,swing:16,phase:16,night:"#060710",sunset:"#78b4ff",moonLight:"#96b8e8",glow:1.6,motes:"#ff9b4a",motesNight:false}
   };
   // w = base weight · dur = active seconds · fog = fog density multiplier · dark = light loss · temp = °C offset
   const WEATHER={
@@ -6131,6 +6809,38 @@
       {id:"fog",name:"FREEZING FOG",w:0.9,fog:4.8,fogColor:"#e4edf2",temp:-10,icon:"≡"},
       {id:"wind",name:"STRONG ICY WINDS",w:0.9,precip:"drift",rate:0.8,wind:22,temp:-16,warn:true,icon:"➶",advice:"GALE-FORCE WINDS — WIND CHILL & PUSH"},
       {id:"aurora",name:"AURORA BOREALIS",w:1.1,aurora:1,icon:"✧"}
+    ],
+    sahar:[
+      {id:"clear",name:"ARID CLEAR",w:2.8,dur:[120,240],icon:"☀"},
+      {id:"dust",name:"DUST STORM",w:1.3,precip:"ash",rate:1.4,fog:4.8,fogColor:"#a8794b",dark:0.45,wind:18,temp:8,warn:true,icon:"≋",advice:"LOW VISIBILITY — FOLLOW GPS TO SHELTER"},
+      {id:"heat",name:"HEAT WAVE",w:1.0,fog:1.2,fogColor:"#bd7d42",sky:"#ff9a42",temp:24,warn:true,icon:"☀",advice:"SUIT OVERHEATING — THERMAL GEL [V]"},
+      {id:"meteor",name:"METEOR SHOWER",w:0.6,meteors:1,warn:true,icon:"☄",advice:"METEOR IMPACTS — FRAGMENTS LAND NEARBY"}
+    ],
+    kora:[
+      {id:"haze",name:"SULFUR HAZE",w:2.2,dur:[120,220],icon:"◌"},
+      {id:"acid",name:"ACID RAIN",w:1.4,precip:"acid",rate:1.0,fog:2.2,fogColor:"#6a7a2c",dark:0.4,wind:5,acid:3.4,warn:true,icon:"☂",advice:"CORROSIVE RAIN — FILTER [Y] OR SHELTER"},
+      {id:"sulfur",name:"TOXIC FOG",w:1.2,fog:5.2,fogColor:"#8a9630",dark:0.25,toxic:1.2,warn:true,icon:"☣",advice:"TOXIC GAS — FILTER [Y] OR INDOOR SHELTER"}
+    ],
+    vespa:[
+      {id:"vacuum",name:"VACUUM CALM",w:2.8,dur:[140,260],icon:"◌"},
+      {id:"meteor",name:"METEOR SHOWER",w:1.4,meteors:1,warn:true,icon:"☄",advice:"HEAVY IMPACT SHOWER — WATCH THE SKY"}
+    ],
+    aether:[
+      {id:"clear",name:"CLEAR",w:2.5,dur:[130,240],icon:"✧"},
+      {id:"aurora",name:"AMETHYST AURORA",w:1.5,aurora:1,icon:"✧"},
+      {id:"spore",name:"SPORE MIST",w:1.0,fog:3.8,fogColor:"#6a4294",dark:0.2,toxic:0.55,warn:true,icon:"☣",advice:"SPORE CLOUD — FILTER [Y] IF LOW ON O₂"}
+    ],
+    boreas:[
+      {id:"calm",name:"CALM",w:2.0,dur:[120,220],icon:"❄"},
+      {id:"whiteout",name:"WHITEOUT BLIZZARD",w:1.1,precip:"snow",rate:1.7,fog:6.2,fogColor:"#b8d0e8",dark:0.3,wind:19,temp:-24,warn:true,icon:"❆",advice:"ZERO VISIBILITY — FOLLOW GPS"},
+      {id:"aurora",name:"CRYO AURORA",w:1.4,aurora:1,icon:"✧"},
+      {id:"ice",name:"ICE STORM",w:0.9,precip:"hail",rate:1.0,fog:2.0,fogColor:"#7aa0c4",dark:0.35,wind:11,temp:-16,shards:1.4,warn:true,icon:"✦",advice:"ICE SHARDS — SEEK COVER"}
+    ],
+    obsidian:[
+      {id:"calm",name:"OVERCAST",w:2.0,dur:[120,220],icon:"◌"},
+      {id:"storm",name:"PLASMA STORM",w:1.4,precip:"rain",rate:1.0,fog:2.0,fogColor:"#283048",dark:0.55,wind:11,lightning:1.4,warn:true,icon:"ϟ",advice:"SEVERE LIGHTNING — SEEK SHELTER"},
+      {id:"ash",name:"ASHFALL",w:1.0,precip:"ash",rate:1.2,fog:3.2,fogColor:"#2c2e38",dark:0.45,wind:9,toxic:0.4,warn:true,icon:"≋",advice:"VOLCANIC ASH — O₂ DRAINING FASTER"},
+      {id:"meteor",name:"METEOR SHOWER",w:0.8,meteors:1,warn:true,icon:"☄",advice:"RICH IRIDIUM FRAGMENTS INCOMING"}
     ]
   };
   const env={hour:8,dayK:1,night:0,elev:1,sunset:0,solar:1,amb:20,ambEff:20,s:0,vs:0,w:null,wind:new V3(),windDir:Math.random()*6.28,windSpeed:0,
@@ -6561,9 +7271,19 @@
   }
 
   /* ---------- night-active predators ---------- */
-  const NIGHT_NAMES={lysara:["Lumen Stalker","#3a2a6a","#c38bff"],ignis:["Ember Wraith","#3a120a","#ff7a3a"],glacies:["Rime Prowler","#24324e","#9fd8ff"]};
+  const NIGHT_NAMES={
+    lysara:["Lumen Stalker","#3a2a6a","#c38bff"],
+    ignis:["Ember Wraith","#3a120a","#ff7a3a"],
+    glacies:["Rime Prowler","#24324e","#9fd8ff"],
+    sahar:["Dune Phantom","#6e4824","#ffb85c"],
+    kora:["Bile Stalker","#425216","#c8ff3d"],
+    vespa:["Void Skitter","#363b47","#8cc8ff"],
+    aether:["Prism Stalker","#4b2478","#f099ff"],
+    boreas:["Squall Prowler","#1d3b66","#7ce0ff"],
+    obsidian:["Arc Wraith","#1f263b","#63b8ff"]
+  };
   PLANETS.forEach(p=>{
-    const base=(EXTRA_SPECIES[p.id]||[]).find(s=>s.behavior==="spitter");if(!base)return;
+    const base=(EXTRA_SPECIES[p.id]||[]).find(s=>s.behavior==="spitter");if(!base||!NIGHT_NAMES[p.id])return;
     const [name,tint,shot]=NIGHT_NAMES[p.id];
     p.monsters.push({...base,name,tint,shot,hp:Math.round(base.hp*1.5),speed:base.speed*1.3,damage:Math.round(base.damage*1.35),aggro:base.aggro+18,weight:0.55,nocturnal:true});
   });
@@ -6716,7 +7436,7 @@
         </div>
         <div class="set-col">
           <h4 class="set-h">LIVE PLANET WEATHER</h4>
-          ${PLANETS.map(p=>`<div class="wx-card" data-pid="${p.id}"><canvas width="240" height="96"></canvas><div class="wx-info"><b>${p.name}</b><span class="wx-now"></span><small class="wx-meta"></small><small class="wx-next"></small></div></div>`).join("")}
+          ${PLANETS.filter(p=>p.systemId===state.systemId).map(p=>`<div class="wx-card" data-pid="${p.id}"><canvas width="240" height="96"></canvas><div class="wx-info"><b>${p.name}</b><span class="wx-now"></span><small class="wx-meta"></small><small class="wx-next"></small></div></div>`).join("")}
         </div>
       </div>
       <div class="set-actions"><button class="ghost-btn" id="settingsBack">← BACK</button><button class="primary-btn" id="settingsResume">RESUME EXPEDITION</button></div>`;
