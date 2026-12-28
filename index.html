@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./src/styles.css?v=gear3">
+  <link rel="stylesheet" href="./src/styles.css?v=bino3">
   <script src="https://cdn.babylonjs.com/babylon.js"></script>
   <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
 </head>
@@ -191,31 +191,45 @@
       <div class="scope-lens"><span class="scope-h"></span><span class="scope-v"></span><i class="scope-dot"></i></div>
       <div class="scope-readout"><b id="scopeZoom">3× · SCROLL TO ZOOM</b><span id="scopeRange">RNG — M</span></div>
     </div>
-    <!-- Old-school military Binoculars overlay (B on foot): double-lens mask, NV / Thermal tint, phosphor-green IGI canvas HUD -->
+    <!-- Military Binoculars overlay (B on foot): wide overlapping rounded lenses, dark vignetting, muted military-green HUD -->
     <div class="bino-overlay" id="binoOverlay" aria-hidden="true">
       <div class="bino-tint"></div>
       <div class="bino-scanlines"></div>
       <svg class="bino-mask" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice">
         <defs>
+          <!-- Union cutout of both lenses -->
           <mask id="binoCut">
             <rect width="1280" height="800" fill="#fff"/>
-            <circle cx="475" cy="400" r="308" fill="#000"/>
-            <circle cx="805" cy="400" r="308" fill="#000"/>
+            <circle cx="456" cy="400" r="356" fill="#000"/>
+            <circle cx="824" cy="400" r="356" fill="#000"/>
           </mask>
-          <radialGradient id="binoRimL" cx="475" cy="400" r="312" gradientUnits="userSpaceOnUse">
-            <stop offset="82%" stop-color="rgba(0,0,0,0)"/>
-            <stop offset="96%" stop-color="rgba(0,0,0,0.68)"/>
-            <stop offset="100%" stop-color="#020503"/>
+          <!-- Outer-only vignette masks (exclude the interior of the opposite lens so center stays crystal clear!) -->
+          <mask id="binoRimMaskL">
+            <rect width="1280" height="800" fill="#fff"/>
+            <circle cx="824" cy="400" r="356" fill="#000"/>
+          </mask>
+          <mask id="binoRimMaskR">
+            <rect width="1280" height="800" fill="#fff"/>
+            <circle cx="456" cy="400" r="356" fill="#000"/>
+          </mask>
+          <radialGradient id="binoRimL" cx="456" cy="400" r="360" gradientUnits="userSpaceOnUse">
+            <stop offset="68%" stop-color="rgba(0,0,0,0)"/>
+            <stop offset="86%" stop-color="rgba(2,6,3,0.42)"/>
+            <stop offset="95%" stop-color="rgba(1,4,2,0.82)"/>
+            <stop offset="100%" stop-color="#010302"/>
           </radialGradient>
-          <radialGradient id="binoRimR" cx="805" cy="400" r="312" gradientUnits="userSpaceOnUse">
-            <stop offset="82%" stop-color="rgba(0,0,0,0)"/>
-            <stop offset="96%" stop-color="rgba(0,0,0,0.68)"/>
-            <stop offset="100%" stop-color="#020503"/>
+          <radialGradient id="binoRimR" cx="824" cy="400" r="360" gradientUnits="userSpaceOnUse">
+            <stop offset="68%" stop-color="rgba(0,0,0,0)"/>
+            <stop offset="86%" stop-color="rgba(2,6,3,0.42)"/>
+            <stop offset="95%" stop-color="rgba(1,4,2,0.82)"/>
+            <stop offset="100%" stop-color="#010302"/>
           </radialGradient>
         </defs>
-        <rect width="1280" height="800" fill="#020503" mask="url(#binoCut)"/>
-        <circle cx="475" cy="400" r="310" fill="url(#binoRimL)" stroke="#162e14" stroke-width="2"/>
-        <circle cx="805" cy="400" r="310" fill="url(#binoRimR)" stroke="#162e14" stroke-width="2"/>
+        <rect width="1280" height="800" fill="#010302" mask="url(#binoCut)"/>
+        <circle cx="456" cy="400" r="358" fill="url(#binoRimL)" stroke="#162214" stroke-width="5" mask="url(#binoRimMaskL)"/>
+        <circle cx="824" cy="400" r="358" fill="url(#binoRimR)" stroke="#162214" stroke-width="5" mask="url(#binoRimMaskR)"/>
+        <circle cx="456" cy="400" r="364" fill="none" stroke="rgba(110,145,98,0.10)" stroke-width="1.5" mask="url(#binoRimMaskL)"/>
+        <circle cx="824" cy="400" r="364" fill="none" stroke="rgba(110,145,98,0.10)" stroke-width="1.5" mask="url(#binoRimMaskR)"/>
       </svg>
       <canvas class="bino-canvas" id="binoCanvas"></canvas>
     </div>
@@ -247,6 +261,6 @@
     <div class="boot-screen" id="bootScreen"><div class="boot-logo">E</div><div class="boot-title">ECHOVERSE</div><div class="boot-sub">INITIALISING FRONTIER SYSTEMS</div><div class="boot-line"><i></i></div><small>PROCEDURAL TERRAIN // SURVEY NODE 07</small></div>
     <div class="pause-screen hidden" id="pauseScreen"><div class="pause-box" id="pauseMain"><div class="eyebrow">SYSTEM PAUSED</div><h2>TAKE A BREATH,<br>EXPLORER.</h2><p>Your expedition is on hold.</p><button class="primary-btn" id="resumeBtn">RESUME EXPEDITION</button><button class="ghost-btn" id="settingsBtn">⚙ SETTINGS · ENVIRONMENT &amp; WEATHER</button></div><div class="settings-box hidden" id="settingsBox"></div></div>
   </main>
-  <script src="./src/game.js?v=gear3"></script>
+  <script src="./src/game.js?v=bino3"></script>
 </body>
 </html>

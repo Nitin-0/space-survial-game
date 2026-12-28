@@ -183,17 +183,24 @@
 #game-shell:not(.touch) .toast{top:88px;background:rgba(5,9,11,.86);border:1px solid var(--line);color:var(--ice);border-radius:2px;font-size:8.5px;letter-spacing:1.2px}
 #game-shell:not(.touch) .modal{background:rgba(5,9,11,.94);border:1px solid var(--line)}
 
-/* ---- Old-School IGI Military Binoculars (B on foot) ---- */
+/* ---- Muted Military Binoculars (B on foot): rounded double-lens optics & monochrome green HUD ---- */
 .bino-overlay{display:none;position:absolute;inset:0;pointer-events:none;z-index:12;overflow:hidden}
 #game-shell.bino-on .bino-overlay{display:block}
-#game-shell.bino-on .topbar,#game-shell.bino-on .left-stack,#game-shell.bino-on .right-stack,#game-shell.bino-on .crosshair,#game-shell.bino-on .bottom-right,#game-shell.bino-on .bottom-center,#game-shell.bino-on .flight-prompt,#game-shell.bino-on .lock-hint,#game-shell.bino-on .scan-hud,#game-shell.bino-on .gps-bar,#game-shell.bino-on .planet-beacons{display:none!important}
-.bino-tint{position:absolute;inset:0;background:rgba(12,32,12,.14);transition:background .2s}
-#game-shell.bino-nv .bino-tint{background:rgba(28,150,36,.34);mix-blend-mode:screen}
-#game-shell.bino-nv #renderCanvas{filter:grayscale(1) contrast(1.38) brightness(1.45) sepia(.45) hue-rotate(68deg) saturate(2.6)}
-#game-shell.bino-thermal #renderCanvas{filter:grayscale(1) contrast(1.75) brightness(0.72) invert(0.1)}
-#game-shell.bino-thermal .bino-tint{background:rgba(20,42,32,.28)}
-.bino-scanlines{position:absolute;inset:0;opacity:.16;background:repeating-linear-gradient(0deg,rgba(0,0,0,.55) 0 1px,transparent 1px 3px)}
-#game-shell.bino-nv .bino-scanlines{opacity:.28}
+#game-shell.bino-on .left-stack,#game-shell.bino-on .right-stack,#game-shell.bino-on .crosshair,#game-shell.bino-on .bottom-right,#game-shell.bino-on .bottom-center,#game-shell.bino-on .flight-prompt,#game-shell.bino-on .lock-hint,#game-shell.bino-on .scan-hud,#game-shell.bino-on .gps-bar,#game-shell.bino-on .planet-beacons{display:none!important}
+/* Keep minimal ECHOVERSE brand & sector readout quietly visible in outer black top corners */
+#game-shell.bino-on .topbar{z-index:15;background:none;border:0;height:56px}
+#game-shell.bino-on .topbar .icon-btn{display:none!important}
+#game-shell.bino-on .topbar .brand-mark{border-color:rgba(150,192,130,.65);color:rgba(168,210,148,.9);box-shadow:none;background:none}
+#game-shell.bino-on .topbar .brand b{color:rgba(195,218,184,.9)}
+#game-shell.bino-on .topbar .brand small,#game-shell.bino-on .topbar .system-readout{color:rgba(148,176,136,.75)}
+.bino-tint{position:absolute;inset:0;background:rgba(18,38,16,.20);transition:background .2s}
+#game-shell.bino-on #renderCanvas{filter:grayscale(.55) sepia(.28) hue-rotate(46deg) saturate(1.12) contrast(1.06) brightness(.94)}
+#game-shell.bino-nv .bino-tint{background:rgba(36,118,40,.28);mix-blend-mode:screen}
+#game-shell.bino-nv #renderCanvas{filter:grayscale(1) sepia(.38) hue-rotate(64deg) saturate(1.9) contrast(1.26) brightness(1.42)}
+#game-shell.bino-thermal #renderCanvas{filter:grayscale(1) contrast(1.7) brightness(0.75)}
+#game-shell.bino-thermal .bino-tint{background:rgba(18,34,26,.25)}
+.bino-scanlines{position:absolute;inset:0;opacity:.12;background:repeating-linear-gradient(0deg,rgba(0,0,0,.45) 0 1px,transparent 1px 3px)}
+#game-shell.bino-nv .bino-scanlines{opacity:.22}
 .bino-mask{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .bino-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 

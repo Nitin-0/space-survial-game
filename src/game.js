@@ -6905,21 +6905,22 @@
 
     const cx=W/2,cy=H/2;
     const nv=gear.binoMode===1,th=gear.binoMode===2;
-    const G=th?"rgba(220,255,205,0.92)":nv?"rgba(155,255,120,0.95)":"rgba(138,242,102,0.88)";
-    const GD=th?"rgba(190,235,175,0.45)":nv?"rgba(110,220,90,0.52)":"rgba(110,210,82,0.42)";
-    const WARN="#ff6c50";
+    // Muted military sage/olive monochrome (no bright neon bloom)
+    const G=th?"rgba(214,228,208,0.88)":nv?"rgba(158,208,136,0.92)":"rgba(152,198,128,0.86)";
+    const GD=th?"rgba(182,202,176,0.44)":nv?"rgba(128,176,108,0.50)":"rgba(122,166,102,0.46)";
+    const WARN="#d87568";
 
-    // Thermal Vision: draw live glowing heat-signature boxes & °C temperatures for warm targets!
+    // Thermal Vision: live white-hot / amber-hot heat-signature boxes & °C tags on warm objects
     if(th&&camera){
       const view=camera.getViewMatrix(true),vp=view.multiply(camera.getProjectionMatrix(true)),port=new BABYLON.Viewport(0,0,W,H);
       const proj=p=>{const v=V3.TransformCoordinates(p,view);if(v.z<1)return null;const q=V3.Project(p,BABYLON.Matrix.IdentityReadOnly,vp,port);return (q.x>W*0.08&&q.x<W*0.92&&q.y>H*0.08&&q.y<H*0.92)?{x:q.x,y:q.y,z:v.z}:null;};
       const drawHeat=(pos,temp,label,rad=1.5)=>{
         const q=proj(pos);if(!q)return;
-        const hot=temp>=200?"#fff2b2":temp>=50?"#ffad52":"#eaffcc";
+        const hot=temp>=200?"#fff2b2":temp>=50?"#e6aa64":"#ddecd6";
         const sz=clamp((rad*H*0.65)/Math.max(q.z,4),12,56);
         ctx.save();
         const rg=ctx.createRadialGradient(q.x,q.y,1,q.x,q.y,sz*0.85);
-        rg.addColorStop(0,temp>=200?"rgba(255,245,190,0.82)":temp>=50?"rgba(255,160,70,0.55)":"rgba(240,255,220,0.58)");
+        rg.addColorStop(0,temp>=200?"rgba(255,245,190,0.80)":temp>=50?"rgba(235,165,86,0.52)":"rgba(230,244,220,0.55)");
         rg.addColorStop(1,"rgba(255,255,255,0)");
         ctx.fillStyle=rg;ctx.beginPath();ctx.arc(q.x,q.y,sz*0.85,0,Math.PI*2);ctx.fill();
         ctx.strokeStyle=hot;ctx.lineWidth=1;
@@ -6936,104 +6937,110 @@
       });
     }
 
-    ctx.strokeStyle=G;ctx.fillStyle=G;ctx.lineWidth=1;
-    ctx.shadowColor="rgba(60,255,60,0.35)";ctx.shadowBlur=3;
-    ctx.font="500 10.5px 'IBM Plex Mono',monospace";
+    ctx.strokeStyle=G;ctx.fillStyle=G;ctx.lineWidth=1.1;
+    ctx.shadowColor="rgba(0,0,0,0.5)";ctx.shadowBlur=1.5;
 
-    // Center optical crosshair + delicate mil-dot hairline cross (old-school Project IGI style)
+    // 1. Center optical reticle: clean simple hairline cross + single dot (no futuristic graphics)
     ctx.beginPath();
-    ctx.moveTo(cx-68,cy);ctx.lineTo(cx-10,cy);
-    ctx.moveTo(cx+10,cy);ctx.lineTo(cx+68,cy);
-    ctx.moveTo(cx,cy-54);ctx.lineTo(cx,cy-10);
-    ctx.moveTo(cx,cy+10);ctx.lineTo(cx,cy+54);
+    ctx.moveTo(cx-62,cy);ctx.lineTo(cx-8,cy);
+    ctx.moveTo(cx+8,cy);ctx.lineTo(cx+62,cy);
+    ctx.moveTo(cx,cy-48);ctx.lineTo(cx,cy-8);
+    ctx.moveTo(cx,cy+8);ctx.lineTo(cx,cy+48);
     ctx.stroke();
-    ctx.beginPath();ctx.arc(cx,cy,1.5,0,Math.PI*2);ctx.fill();
-    // Tiny stadia / mil-dot ticks along crosshair arms
-    ctx.strokeStyle=GD;
-    for(const o of [-56,-42,-28,-14,14,28,42,56]){
-      ctx.beginPath();ctx.moveTo(cx+o,cy-3);ctx.lineTo(cx+o,cy+3);ctx.stroke();
-    }
-    for(const o of [-42,-28,-14,14,28,42]){
-      ctx.beginPath();ctx.moveTo(cx-3,cy+o);ctx.lineTo(cx+3,cy+o);ctx.stroke();
-    }
+    ctx.beginPath();ctx.arc(cx,cy,1.4,0,Math.PI*2);ctx.fill();
 
-    // Horizontal Compass / Azimuth Scale (scrolling with viewing heading)
+    // 2. Upper-edge compass: thin directional rule, small vertical ticks, W / N / E, triangle caret & range/heading
     const hdg=((Math.round((camState.yaw*180/Math.PI)%360)+360)%360);
-    const card=["N","NE","E","SE","S","SW","W","NW"][Math.round(hdg/45)%8];
-    const hScaleY=H*0.20,hHalf=Math.min(200,W*0.18),pxPerDeg=5.2;
+    const hScaleY=H*0.145,hHalf=Math.min(255,W*0.215),pxPerDeg=5.6;
     ctx.save();
-    ctx.beginPath();ctx.rect(cx-hHalf,hScaleY-22,hHalf*2,40);ctx.clip();
-    ctx.strokeStyle=GD;ctx.beginPath();ctx.moveTo(cx-hHalf,hScaleY+6);ctx.lineTo(cx+hHalf,hScaleY+6);ctx.stroke();
+    ctx.beginPath();ctx.rect(cx-hHalf-16,hScaleY-26,hHalf*2+32,48);ctx.clip();
+    ctx.strokeStyle=GD;ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(cx-hHalf,hScaleY);ctx.lineTo(cx+hHalf,hScaleY);ctx.stroke();
     const startD=Math.floor((hdg-hHalf/pxPerDeg)/5)*5;
     const endD=Math.ceil((hdg+hHalf/pxPerDeg)/5)*5;
     ctx.textAlign="center";
     for(let deg=startD;deg<=endD;deg+=5){
       const x=cx+(deg-hdg)*pxPerDeg;
+      if(x<cx-hHalf||x>cx+hHalf)continue;
       const d360=((deg%360)+360)%360;
       const major=d360%45===0,med=d360%15===0;
       ctx.strokeStyle=major?G:GD;
-      ctx.beginPath();ctx.moveTo(x,hScaleY+6);ctx.lineTo(x,hScaleY+(major?-5:med?-1:2));ctx.stroke();
+      ctx.beginPath();ctx.moveTo(x,hScaleY);ctx.lineTo(x,hScaleY+(major?-6:med?-3:3));ctx.stroke();
       if(major){
-        ctx.fillStyle=G;ctx.font="600 10px 'IBM Plex Mono',monospace";
-        ctx.fillText({0:"N",45:"NE",90:"E",135:"SE",180:"S",225:"SW",270:"W",315:"NW"}[d360]||`${d360}`,x,hScaleY-9);
-      }else if(med){
-        ctx.fillStyle=GD;ctx.font="400 8px 'IBM Plex Mono',monospace";
-        ctx.fillText(String(d360).padStart(3,"0"),x,hScaleY-8);
+        ctx.fillStyle=G;ctx.font="500 11px 'IBM Plex Mono',monospace";
+        ctx.fillText({0:"N",45:"NE",90:"E",135:"SE",180:"S",225:"SW",270:"W",315:"NW"}[d360],x,hScaleY-10);
       }
     }
     ctx.restore();
-    // Center caret + digital compass readout
+    // Subtle end caps & center upward pointer + distance/heading underneath
+    ctx.strokeStyle=G;ctx.lineWidth=1;
+    ctx.beginPath();
+    ctx.moveTo(cx-hHalf,hScaleY-4);ctx.lineTo(cx-hHalf,hScaleY+4);
+    ctx.moveTo(cx+hHalf,hScaleY-4);ctx.lineTo(cx+hHalf,hScaleY+4);
+    ctx.stroke();
     ctx.fillStyle=G;
-    ctx.beginPath();ctx.moveTo(cx,hScaleY+7);ctx.lineTo(cx-4,hScaleY+13);ctx.lineTo(cx+4,hScaleY+13);ctx.closePath();ctx.fill();
-    ctx.font="600 11px 'IBM Plex Mono',monospace";ctx.textAlign="center";
-    ctx.fillText(`${String(hdg).padStart(3,"0")}° ${card}`,cx,hScaleY+27);
+    ctx.beginPath();ctx.moveTo(cx,hScaleY+2);ctx.lineTo(cx-3.5,hScaleY+8);ctx.lineTo(cx+3.5,hScaleY+8);ctx.closePath();ctx.fill();
+    const rngStr=gear.binoRange>=1000?`${(gear.binoRange/1000).toFixed(1)} KM`:`${Math.round(gear.binoRange)} M`;
+    ctx.font="500 10.5px 'IBM Plex Mono',monospace";ctx.textAlign="center";
+    ctx.fillText(gear.binoRange>=2450?">2.4 KM":rngStr,cx,hScaleY+22);
 
-    // Vertical Elevation Scale (right side of optical center)
-    const pitchDeg=Math.round(-camState.pitch*180/Math.PI);
-    const vScaleX=cx+Math.min(185,W*0.17),vHalf=Math.min(115,H*0.16),pxPerPitch=4.2;
-    ctx.save();
-    ctx.beginPath();ctx.rect(vScaleX-20,cy-vHalf,54,vHalf*2);ctx.clip();
-    ctx.strokeStyle=GD;ctx.beginPath();ctx.moveTo(vScaleX,cy-vHalf);ctx.lineTo(vScaleX,cy+vHalf);ctx.stroke();
-    ctx.textAlign="left";
-    for(let e=-60;e<=60;e+=5){
-      const y=cy+(pitchDeg-e)*pxPerPitch;
-      if(y<cy-vHalf||y>cy+vHalf)continue;
-      const major=e%15===0;
-      ctx.strokeStyle=major?G:GD;
-      ctx.beginPath();ctx.moveTo(vScaleX,y);ctx.lineTo(vScaleX+(major?9:5),y);ctx.stroke();
-      if(major){ctx.fillStyle=G;ctx.font="400 8.5px 'IBM Plex Mono',monospace";ctx.fillText(`${e>0?"+":""}${e}°`,vScaleX+12,y+3);}
+    // 3. Left-side Range indicator with thin hairline underline
+    const rngX=Math.max(W*0.10,cx-Math.min(480,W*0.39));
+    const rngY=cy-H*0.035;
+    ctx.textAlign="left";ctx.fillStyle=G;ctx.font="500 11px 'IBM Plex Mono',monospace";
+    ctx.fillText(`RANGE  ${gear.binoRange>=2450?">2.4 KM":rngStr}`,rngX,rngY);
+    ctx.strokeStyle=GD;ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(rngX,rngY+8);ctx.lineTo(rngX+98,rngY+8);ctx.stroke();
+
+    // 4. Right-side Vertical Magnification / Zoom scale (capped line + bowtie pointer)
+    const zX=Math.min(W*0.89,cx+Math.min(470,W*0.38));
+    const zTop=cy-H*0.16,zBot=cy+H*0.15,zH=zBot-zTop;
+    ctx.strokeStyle=GD;ctx.lineWidth=1.1;
+    ctx.beginPath();
+    ctx.moveTo(zX,zTop);ctx.lineTo(zX,zBot);
+    ctx.moveTo(zX-6,zTop);ctx.lineTo(zX+6,zTop);
+    ctx.moveTo(zX-6,zBot);ctx.lineTo(zX+6,zBot);
+    ctx.stroke();
+    // Minor ticks between caps
+    for(let k=1;k<9;k++){
+      const ty=zTop+(zH*k)/9;
+      ctx.beginPath();ctx.moveTo(zX-3.5,ty);ctx.lineTo(zX+3.5,ty);ctx.stroke();
     }
-    ctx.restore();
-    ctx.fillStyle=G;
-    ctx.beginPath();ctx.moveTo(vScaleX-1,cy);ctx.lineTo(vScaleX-7,cy-3.5);ctx.lineTo(vScaleX-7,cy+3.5);ctx.closePath();ctx.fill();
+    // Labels for each magnification stop (top = 12X, bottom = 2X)
+    const nZ=BINO_ZOOMS.length;
+    ctx.font="500 9.5px 'IBM Plex Mono',monospace";ctx.textAlign="left";
+    for(let i=0;i<nZ;i++){
+      const frac=1-i/(nZ-1); // 0 -> bottom (2X), 1 -> top (12X)
+      const zy=zTop+frac*zH;
+      const active=i===gear.binoZoomIdx;
+      ctx.fillStyle=active?G:GD;
+      ctx.fillText(BINO_ZOOMS[i].label,zX+10,zy+3);
+      if(active){
+        // Horizontal bowtie / double-triangle pointer hugging the active zoom stop
+        ctx.fillStyle=G;
+        ctx.beginPath();
+        ctx.moveTo(zX-2,zy);ctx.lineTo(zX-8,zy-4);ctx.lineTo(zX-8,zy+4);ctx.closePath();
+        ctx.moveTo(zX+2,zy);ctx.lineTo(zX+8,zy-4);ctx.lineTo(zX+8,zy+4);ctx.closePath();
+        ctx.fill();
+      }
+    }
 
-    // Minimal IGI optical telemetry blocks
-    const lx=cx-Math.min(220,W*0.20),rx=cx+Math.min(220,W*0.20);
-    // Rangefinder (bottom-center below crosshair)
-    ctx.textAlign="center";ctx.font="600 12px 'IBM Plex Mono',monospace";ctx.fillStyle=G;
-    const rngStr=gear.binoRange>=2450?"RNG >2400 M":`RNG ${Math.round(gear.binoRange)} M`;
-    ctx.fillText(rngStr,cx,H*0.74);
-    ctx.font="400 9px 'IBM Plex Mono',monospace";ctx.fillStyle=GD;
-    ctx.fillText(`MAG ${BINO_ZOOMS[gear.binoZoomIdx].label}`,cx,H*0.775);
+    // 5. Bottom-left: Minimal Scan Mode text
+    const modeLabel=th?"THERMAL":nv?"NIGHT VISION":"SCAN";
+    ctx.textAlign="left";ctx.font="500 10.5px 'IBM Plex Mono',monospace";ctx.fillStyle=G;
+    ctx.fillText(`MODE : ${modeLabel}`,cx-Math.min(340,W*0.26),H*0.855);
 
-    // Battery (left side inside lens)
+    // 6. Bottom-right: Compact Battery readout + outlined mini battery icon
     const lowB=gear.binoBatt<18;
-    ctx.textAlign="left";ctx.fillStyle=lowB?WARN:G;ctx.font="500 10px 'IBM Plex Mono',monospace";
-    ctx.fillText(`BATT ${Math.round(gear.binoBatt)}%`,lx,cy-22);
-    ctx.strokeStyle=lowB?WARN:GD;ctx.strokeRect(lx,cy-16,58,6);
-    ctx.fillStyle=lowB?WARN:G;ctx.fillRect(lx+1.5,cy-14.5,55*clamp(gear.binoBatt/100,0,1),3);
-    ctx.fillStyle=GD;ctx.font="400 8.5px 'IBM Plex Mono',monospace";
-    ctx.fillText(atShip()?"CHARGING":"FIELD",lx,cy+3);
-
-    // Night Vision & Thermal status indicators (bottom-left/right inside lenses)
-    ctx.font="500 9.5px 'IBM Plex Mono',monospace";
-    ctx.fillStyle=nv?G:GD;
-    ctx.fillText(`NV: ${nv?"ON ":"OFF"}`,lx,H*0.74);
-    ctx.fillStyle=th?G:GD;
-    ctx.fillText(`THM: ${th?"ON ":"OFF"}`,lx,H*0.772);
-    ctx.textAlign="right";ctx.fillStyle=GD;ctx.font="400 8.5px 'IBM Plex Mono',monospace";
-    ctx.fillText("[N] NV  [H] THERM",rx,H*0.74);
-    ctx.fillText("SCROLL ZOOM  [B] EXIT",rx,H*0.772);
+    const bx=cx+Math.min(340,W*0.26),by=H*0.855;
+    ctx.textAlign="right";ctx.fillStyle=lowB?WARN:G;ctx.font="500 10.5px 'IBM Plex Mono',monospace";
+    ctx.fillText(`BAT ${Math.round(gear.binoBatt)}%`,bx-24,by);
+    const iw=18,ih=9,ix=bx-18,iy=by-6.5;
+    ctx.strokeStyle=lowB?WARN:G;ctx.lineWidth=1;
+    ctx.strokeRect(ix,iy,iw,ih);
+    ctx.fillStyle=lowB?WARN:G;
+    ctx.fillRect(ix+iw,iy+2.5,2,4);
+    ctx.fillRect(ix+1.5,iy+1.5,(iw-3)*clamp(gear.binoBatt/100,0,1),ih-3);
   }
   function updateTacticalGear(dt){
     ensureTacticalLights();
