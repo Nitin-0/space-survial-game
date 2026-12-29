@@ -9,6 +9,7 @@
   const QS_BASE = "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/";
   const GUN_BASE = QS_BASE + "modular_sci_fi_guns_pack/";
   const SPACE_BASE = QS_BASE + "ultimate_space_pack/";
+  const SHIPS_BASE = QS_BASE + "spaceships_pack/";
   const DINO_BASE = QS_BASE + "dinosaurs_pack/";
   const WORLD_SIZE = 5200;
   const MAP_HALF = WORLD_SIZE / 2;
@@ -1035,8 +1036,126 @@
     }
   }
 
+  const PLAYABLE_SHIPS = [
+    {
+      id: "ranger", name: "RANGER SURVEYOR", role: "BALANCED EXPLORER",
+      desc: "All-around planetary survey craft with steady armor, cargo, and efficiency.",
+      hold: 40, speedMul: 1.0, boostRegenMul: 1.0, attMul: 1.0, heatMul: 1.0,
+      dmgTakenMul: 1.0, shieldRegenMul: 1.0, fuelMul: 1.0, fuelLabel: "MID",
+      bars: { cap: 50, spd: 62, atk: 58, def: 58, fuel: 55 },
+      url: SHIPS_BASE + "Challenger.glb", size: 10.6, tint: "#8CCFC0", tintK: 0.12, yaw: 0, yLift: 0.35,
+      nozzles: [[-1.05, 0.25, -3.15, 0.72], [1.05, 0.25, -3.15, 0.72]],
+      gear: { bayY: 0.38, pivotY: -0.25, bayW: 0.86, bayD: 0.94, cavH: 0.22, neckH: 0.72, scale: 1.0, positions: [[-0.65, 1.45], [0.65, 1.45], [-1.65, -1.65], [1.65, -1.65]] }
+    },
+    {
+      id: "cargo", name: "ATLAS HAULER", role: "CARGO FREIGHTER",
+      desc: "Maximum cargo hold (80 slots), respectable armor and turrets, heavy energy burn.",
+      hold: 80, speedMul: 0.82, boostRegenMul: 0.8, attMul: 1.15, heatMul: 1.05,
+      dmgTakenMul: 0.78, shieldRegenMul: 1.15, fuelMul: 1.65, fuelLabel: "HIGH",
+      bars: { cap: 100, spd: 42, atk: 65, def: 74, fuel: 92 },
+      url: SHIPS_BASE + "Dispatcher.glb", size: 12.6, tint: "#c99846", tintK: 0.15, yaw: 0, yLift: -0.55,
+      nozzles: [[0, 0.45, -3.7, 1.2], [-1.35, -0.35, -3.2, 0.65], [1.35, -0.35, -3.2, 0.65]],
+      gear: { bayY: -0.10, pivotY: -0.60, bayW: 0.92, bayD: 1.02, cavH: 0.14, neckH: 0.68, scale: 1.08, positions: [[-1.30, 0.85], [1.30, 0.85], [-1.65, -2.25], [1.65, -2.25]] }
+    },
+    {
+      id: "fighter", name: "VANGUARD VIPER", role: "STRIKE FIGHTER",
+      desc: "Small hold, heavy shields and hard-hitting cannons with balanced fuel burn.",
+      hold: 20, speedMul: 1.16, boostRegenMul: 1.15, attMul: 1.55, heatMul: 0.84,
+      dmgTakenMul: 0.68, shieldRegenMul: 1.35, fuelMul: 1.12, fuelLabel: "MID",
+      bars: { cap: 25, spd: 76, atk: 94, def: 86, fuel: 62 },
+      url: SHIPS_BASE + "Executioner.glb", size: 9.8, tint: "#b84c42", tintK: 0.15, yaw: 0, yLift: 0.35,
+      nozzles: [[-0.86, 0.25, -2.55, 0.92], [0.86, 0.25, -2.55, 0.92], [-4.22, 0.62, -1.92, 0.98], [4.22, 0.62, -1.92, 0.98]],
+      gear: { bayY: 0.58, pivotY: -0.05, bayW: 0.84, bayD: 0.92, cavH: 0.20, neckH: 0.76, scale: 0.92, positions: [[-0.95, 1.20], [0.95, 1.20], [-1.55, -1.60], [1.55, -1.60]] }
+    },
+    {
+      id: "speeder", name: "KESTREL INTERCEPTOR", role: "SPEED INTERCEPTOR",
+      desc: "Blistering speed, rapid boost recovery, ultra-lean burn, light hull and hold.",
+      hold: 12, speedMul: 1.48, boostRegenMul: 1.65, attMul: 0.85, heatMul: 0.92,
+      dmgTakenMul: 1.28, shieldRegenMul: 0.9, fuelMul: 0.78, fuelLabel: "LOW",
+      bars: { cap: 15, spd: 100, atk: 46, def: 40, fuel: 32 },
+      url: SHIPS_BASE + "Spitfire.glb", size: 9.0, tint: "#65c2d9", tintK: 0.15, yaw: 0, yLift: -0.58,
+      nozzles: [[-3.38, 0.42, -1.95, 0.76], [-3.38, -0.45, -1.95, 0.76], [3.38, 0.42, -1.95, 0.76], [3.38, -0.45, -1.95, 0.76]],
+      gear: { bayY: 0.60, pivotY: -0.08, bayW: 0.78, bayD: 0.86, cavH: 0.20, neckH: 0.78, scale: 0.88, positions: [[-0.58, 1.15], [0.58, 1.15], [-2.05, -1.35], [2.05, -1.35]] }
+    },
+    {
+      id: "striker", name: "TALON STRIKER", role: "ASSAULT FIGHTER",
+      desc: "Agile combat interceptor balancing rapid firepower, strong boost, and solid armor.",
+      hold: 24, speedMul: 1.22, boostRegenMul: 1.25, attMul: 1.42, heatMul: 0.86,
+      dmgTakenMul: 0.82, shieldRegenMul: 1.2, fuelMul: 1.18, fuelLabel: "MID",
+      bars: { cap: 30, spd: 82, atk: 88, def: 72, fuel: 66 },
+      url: SHIPS_BASE + "Striker.glb", size: 9.6, tint: "#d96a4a", tintK: 0.14, yaw: 0, yLift: -0.25,
+      nozzles: [[-0.9, 0.1, -2.9, 0.7], [0.9, 0.1, -2.9, 0.7]],
+      gear: { bayY: 0.65, pivotY: 0.00, bayW: 0.84, bayD: 0.92, cavH: 0.22, neckH: 0.76, scale: 0.94, positions: [[-1.25, 1.25], [1.25, 1.25], [-1.58, -1.70], [1.58, -1.70]] }
+    },
+    {
+      id: "omen", name: "OMEN DREADNOUGHT", role: "HEAVY CRUISER",
+      desc: "Massive armored warship with devastating cannons and huge cargo hold; drinks fuel.",
+      hold: 60, speedMul: 0.78, boostRegenMul: 0.72, attMul: 1.68, heatMul: 0.8,
+      dmgTakenMul: 0.62, shieldRegenMul: 1.5, fuelMul: 1.78, fuelLabel: "MAX",
+      bars: { cap: 75, spd: 34, atk: 100, def: 96, fuel: 100 },
+      url: SHIPS_BASE + "Omen.glb", size: 13.6, tint: "#7a8599", tintK: 0.12, yaw: 0, yLift: -0.25,
+      nozzles: [[0, 0.25, -4.35, 1.18], [-1.85, 0.05, -3.55, 0.62], [1.85, 0.05, -3.55, 0.62]],
+      gear: { bayY: 0.30, pivotY: -0.35, bayW: 1.06, bayD: 1.14, cavH: 0.26, neckH: 0.78, scale: 1.12, positions: [[-1.30, 2.50], [1.30, 2.50], [-2.35, -2.35], [2.35, -2.35]] }
+    },
+    {
+      id: "zenith", name: "ZENITH VOYAGER", role: "DEEP-SPACE EXPLORER",
+      desc: "Ultra-efficient long-range expedition ship built for multi-system surveys.",
+      hold: 48, speedMul: 1.12, boostRegenMul: 1.3, attMul: 1.05, heatMul: 0.94,
+      dmgTakenMul: 0.88, shieldRegenMul: 1.2, fuelMul: 0.68, fuelLabel: "MIN",
+      bars: { cap: 60, spd: 72, atk: 60, def: 66, fuel: 22 },
+      url: SHIPS_BASE + "Zenith.glb", size: 11.0, tint: "#6fd1c4", tintK: 0.14, yaw: 0, yLift: -0.25,
+      nozzles: [[-1.05, 0.12, -3.2, 0.76], [1.05, 0.12, -3.2, 0.76]],
+      gear: { bayY: 0.98, pivotY: 0.12, bayW: 0.80, bayD: 0.88, cavH: 0.22, neckH: 0.98, scale: 0.96, positions: [[-0.58, 1.85], [0.58, 1.85], [-1.10, -2.05], [1.10, -2.05]] }
+    },
+    {
+      id: "imperial", name: "SOVEREIGN FRIGATE", role: "ESCORT FRIGATE",
+      desc: "Disciplined naval escort with heavy plating, dependable shields, and fierce volleys.",
+      hold: 36, speedMul: 0.98, boostRegenMul: 0.95, attMul: 1.38, heatMul: 0.88,
+      dmgTakenMul: 0.7, shieldRegenMul: 1.35, fuelMul: 1.28, fuelLabel: "HIGH",
+      bars: { cap: 45, spd: 58, atk: 84, def: 84, fuel: 74 },
+      url: SHIPS_BASE + "Imperial.glb", size: 11.8, tint: "#b8c2d1", tintK: 0.12, yaw: 0, yLift: -0.25,
+      nozzles: [[-1.1, 0.18, -3.5, 0.82], [1.1, 0.18, -3.5, 0.82]],
+      gear: { bayY: -0.14, pivotY: -0.58, bayW: 0.86, bayD: 0.96, cavH: 0.22, neckH: 0.58, scale: 0.98, positions: [[-1.28, 2.25], [1.28, 2.25], [-1.45, -2.10], [1.45, -2.10]] }
+    },
+    {
+      id: "insurgent", name: "INSURGENT RAIDER", role: "ROGUE CORVETTE",
+      desc: "Fast, scrappy frontier raider favoring hit-and-run speed and punchy guns.",
+      hold: 28, speedMul: 1.28, boostRegenMul: 1.35, attMul: 1.32, heatMul: 0.9,
+      dmgTakenMul: 0.95, shieldRegenMul: 1.05, fuelMul: 1.04, fuelLabel: "MID",
+      bars: { cap: 35, spd: 86, atk: 80, def: 58, fuel: 58 },
+      url: SHIPS_BASE + "Insurgent.glb", size: 10.2, tint: "#a3573d", tintK: 0.14, yaw: 0, yLift: -0.25,
+      nozzles: [[-0.92, 0.1, -3.0, 0.72], [0.92, 0.1, -3.0, 0.72]],
+      gear: { bayY: 0.22, pivotY: -0.32, bayW: 0.82, bayD: 0.90, cavH: 0.20, neckH: 0.66, scale: 0.94, positions: [[-0.85, 1.30], [0.85, 1.30], [-1.18, -1.80], [1.18, -1.80]] }
+    },
+    {
+      id: "bob", name: "MULE UTILITY", role: "COMPACT HAULER",
+      desc: "Sturdy industrial workhorse offering a big 64-slot hold with steadier handling than Atlas.",
+      hold: 64, speedMul: 0.88, boostRegenMul: 0.88, attMul: 0.92, heatMul: 1.02,
+      dmgTakenMul: 0.84, shieldRegenMul: 1.1, fuelMul: 1.32, fuelLabel: "HIGH",
+      bars: { cap: 80, spd: 48, atk: 52, def: 70, fuel: 76 },
+      url: SHIPS_BASE + "Bob.glb", size: 10.4, tint: "#d4b257", tintK: 0.14, yaw: 0, yLift: -0.25,
+      nozzles: [[-1.0, 0.05, -2.95, 0.78], [1.0, 0.05, -2.95, 0.78]],
+      gear: { bayY: 0.12, pivotY: -0.38, bayW: 0.88, bayD: 0.96, cavH: 0.22, neckH: 0.68, scale: 0.96, positions: [[-0.78, 0.85], [0.78, 0.85], [-2.25, -1.18], [2.25, -1.18]] }
+    },
+    {
+      id: "pancake", name: "HALO SKIMMER", role: "STEALTH DISC",
+      desc: "Sleek saucer-wing runner with nimble speed, crisp cannons, and lean fuel economy.",
+      hold: 16, speedMul: 1.38, boostRegenMul: 1.5, attMul: 1.18, heatMul: 0.88,
+      dmgTakenMul: 1.06, shieldRegenMul: 1.15, fuelMul: 0.74, fuelLabel: "LOW",
+      bars: { cap: 20, spd: 94, atk: 70, def: 52, fuel: 28 },
+      url: SHIPS_BASE + "Pancake.glb", size: 10.6, tint: "#86b5e3", tintK: 0.14, yaw: 0, yLift: -0.25,
+      nozzles: [[-0.95, 0.42, -2.65, 0.62], [0.95, 0.42, -2.65, 0.62]],
+      gear: { bayY: 0.36, pivotY: -0.25, bayW: 0.94, bayD: 1.02, cavH: 0.22, neckH: 0.72, scale: 1.0, positions: [[-2.15, 1.55], [2.15, 1.55], [-2.65, -1.50], [2.65, -1.50]] }
+    }
+  ];
+  const shipById = (id) => PLAYABLE_SHIPS.find(s => s.id === id) || PLAYABLE_SHIPS[0];
+  const currentShip = () => shipById(state.shipId);
+  const shipHoldSlots = () => currentShip().hold;
+  const shipModelsById = {};
+  let shipFallbackNode = null;
   const state = {
-    health: 100, oxygen: 100, thermal: 100, ferrite: 0, carbon: 0,
+    health: 100, oxygen: 100, thermal: 100,
+    shipId: "ranger", ferrite: 0, carbon: 0,
     inventory: { "Ferrite Dust": 0, "Carbon": 0, "Bio-Gel": 0, "Energy Cells": 90, "Med Injector": 1, "O₂ Canister": 1, "Thermal Gel": 1 },
     stats: { ferrite: 0, carbon: 0, kills: 0 }, directive: 0,
     dead: false, deathTimer: 0, lastDamageTime: -99, warnings: {},
@@ -1079,7 +1198,7 @@
   };
   const SHIP_CAM_NAMES = ["CHASE", "COCKPIT", "NOSE", "WIDE"];
   const plasmaBolts = [];
-  let landingStruts = [], retroCones = [], landingPad = null, landingPadMat = null, dustRing = null, dustMat = null;
+  let landingStruts = [], gearGroup = null, gearMats = null, retroCones = [], landingPad = null, landingPadMat = null, dustRing = null, dustMat = null;
   let atmoDome = null, atmoMat = null, spaceDome = null, spaceStarMat = null, solarGroup = null, solarCoronaMats = [], orbitalAsteroids = [], spaceZone = "surface";
   let homeGlobe = null, homeGlobeMat = null, homeAtmoMat = null, homeHaloMat = null, homeRingMat = null, basinMesh = null, surfacePropsHidden = false, homeGlobeAnchor = null;
   const HOME_GLOBE_R = 2600;
@@ -2446,6 +2565,7 @@
     // Procedural fallback remains visible if the remote GLB is blocked.
     const fallback=new BABYLON.TransformNode("ranger fallback model",scene);
     fallback.parent=shipRoot;
+    shipFallbackNode=fallback;
     const hull=BABYLON.MeshBuilder.CreateBox("ship fuselage",{width:2.2,height:.7,depth:5.4},scene);
     hull.parent=fallback;hull.material=materials.ship;
     const cockpit=BABYLON.MeshBuilder.CreateSphere("cockpit",{diameter:1.2,segments:10},scene);
@@ -2457,57 +2577,32 @@
       engineGlow.parent=fallback;engineGlow.position.set(s*.7,-.05,-2.55);engineGlow.material=materials.shipGlow;
     }
 
-    // CC0 Sci-Fi Cargo Freighter GLB. If the CDN is unavailable, the fallback ship is retained.
-    const assetUrl="https://cdn.mint.gg/owned-artifacts/e062d14f2d8201565b02c5db08b4eaf67fa17b6bf49521b1a9c71d39409877b9";
-    BABYLON.SceneLoader.ImportMeshAsync(null,"",assetUrl,scene,undefined,".glb").then(result=>{
-      const modelRoot=new BABYLON.TransformNode("ranger imported GLB",scene);
-      modelRoot.parent=shipRoot;
-      result.meshes.forEach(mesh=>{
-        if(!mesh.parent) mesh.parent=modelRoot;
+    // Default starter ship from Quaternius Ultimate Spaceships Pack (fallback retained if CDN fails).
+    const starter=shipById(state.shipId);
+    if(starter&&starter.url){
+      const holder=new BABYLON.TransformNode(`ship-model-${starter.id}`,scene);
+      holder.parent=shipRoot;
+      shipModelsById[starter.id]=holder;
+      shipModel=holder;
+      placeModel(starter.url,holder,starter.size,{byMax:true,tint:starter.tint,tintK:starter.tintK??0.15,yaw:starter.yaw||0}).then(res=>{
+        if(!res||holder.isDisposed?.())return;
+        res.holder.position.y=(starter.yLift!==undefined?starter.yLift:-res.ext.y*0.32);
+        if(state.shipId===starter.id){fallback.setEnabled(false);shipModel=holder;}
+        else holder.setEnabled(false);
+        toast(`${starter.name} 3D ASSET ONLINE`);
+      }).catch(err=>{
+        console.warn("Remote ship GLB unavailable; using procedural fallback.",err);
       });
-      modelRoot.scaling.setAll(4.6);
-      modelRoot.rotation.y=0;
-      fallback.setEnabled(false);
-      shipModel=modelRoot;
-      toast("RANGER SURVEYOR 3D ASSET ONLINE");
-    }).catch(err=>{
-      console.warn("Remote ship GLB unavailable; using procedural fallback.",err);
-    });
-
-    // Exhaust glow is visible on both the fallback and imported model.
-    for(const side of [-1,1]){
-      const exhaust=BABYLON.MeshBuilder.CreateSphere("engine exhaust",{diameter:.55,segments:8},scene);
-      exhaust.parent=shipRoot;exhaust.position.set(side*.8,-.05,-3.0);
-      const em=new BABYLON.StandardMaterial("engine exhaust material",scene);
-      em.emissiveColor=new BABYLON.Color3(.1,.65,.72);em.diffuseColor=new BABYLON.Color3(.03,.2,.22);
-      exhaust.material=em;shipExhaust.push(exhaust);
     }
 
-    // 4 articulated hydraulic landing struts + foot pads
-    const strutMat=mat("landing-strut","#3a4a4e",null,0.5);
-    const padMat=mat("landing-pad","#62787d",null,0.6);
-    [[-1.65,1.3],[1.65,1.3],[-1.65,-1.55],[1.65,-1.55]].forEach(([sx,sz],idx)=>{
-      const pivot=new BABYLON.TransformNode(`gear-pivot-${idx}`,scene);
-      pivot.parent=shipRoot;pivot.position.set(sx,-0.25,sz);
-      const leg=BABYLON.MeshBuilder.CreateCylinder(`gear-leg-${idx}`,{height:1.25,diameterTop:0.18,diameterBottom:0.13,tessellation:8},scene);
-      leg.parent=pivot;leg.position.y=-0.62;leg.material=strutMat;
-      const piston=BABYLON.MeshBuilder.CreateCylinder(`gear-piston-${idx}`,{height:0.55,diameter:0.09,tessellation:6},scene);
-      piston.parent=pivot;piston.position.y=-0.95;piston.material=padMat;
-      const foot=BABYLON.MeshBuilder.CreateBox(`gear-foot-${idx}`,{width:0.62,height:0.12,depth:0.82},scene);
-      foot.parent=pivot;foot.position.y=-1.24;foot.material=padMat;
-      landingStruts.push({pivot,side:Math.sign(sx)});
-    });
+    // Multi-layered volumetric plasma thruster plumes aligned per ship model
+    rebuildThrusters(currentShip());
 
-    // 4 belly retro / VTOL hover thruster cones
-    const retroMat=new BABYLON.StandardMaterial("retro-cone-mat",scene);
-    retroMat.emissiveColor=new BABYLON.Color3(1.0,0.62,0.22);
-    retroMat.diffuseColor=new BABYLON.Color3(1.0,0.7,0.35);
-    retroMat.alpha=0;retroMat.disableLighting=true;
-    [[-1.35,1.1],[1.35,1.1],[-1.35,-1.3],[1.35,-1.3]].forEach(([rx,rz],idx)=>{
-      const cone=BABYLON.MeshBuilder.CreateCylinder(`retro-cone-${idx}`,{height:2.4,diameterTop:0.35,diameterBottom:0.05,tessellation:8},scene);
-      cone.parent=shipRoot;cone.position.set(rx,-1.45,rz);cone.material=retroMat;cone.isPickable=false;
-      retroCones.push(cone);
-    });
+    // Per-ship industrial articulated retractable landing gear + recessed bays
+    rebuildLandingGear(currentShip());
+
+    // 4 belly VTOL / landing thrusters reusing the hybrid industrial rocket propulsion system
+    rebuildVtolThrusters(currentShip());
 
     // Holographic landing zone target ring projected on terrain beneath ship
     landingPad=new BABYLON.TransformNode("landing-pad-holo",scene);
@@ -2534,15 +2629,210 @@
     dustRing.scaling.y=0.22;dustRing.material=dustMat;dustRing.isPickable=false;
     dustRing.setEnabled(false);
   }
-  // Landed attitude from the 4 landing-gear feet: height + pitch/roll so the hull follows the slope.
+  // Per-ship landing gear geometry, bay dimensions, and ground-pose helpers
+  const DEFAULT_GEAR_CFG = {
+    bayY: 0.30, pivotY: -0.25, bayW: 0.90, bayD: 0.98, cavH: 0.22, neckH: 0.68, scale: 1.0,
+    positions: [[-0.65, 1.45], [0.65, 1.45], [-1.65, -1.65], [1.65, -1.65]]
+  };
+  const GEAR_FOOT_BOTTOM_LOCAL = 1.7125; // footRoot(-1.42) + rubberPad(-0.265) - halfHeight(0.0275)
+  function shipGroundOffset(sc) {
+    const g = sc?.gear || DEFAULT_GEAR_CFG;
+    const s = g.scale ?? 1.0;
+    return -(g.pivotY - GEAR_FOOT_BOTTOM_LOCAL * s) - 0.08;
+  }
+  function ensureGearMats() {
+    if (gearMats) return gearMats;
+    const gearBayInterior = mat("gear-bay-interior", "#0c1114", null, 0.95);
+    gearBayInterior.backFaceCulling = false;
+    gearMats = {
+      metal: mat("gear-metal", "#46545a", null, 0.55),
+      dark: mat("gear-dark", "#202a30", null, 0.65),
+      steel: mat("gear-steel", "#89969a", null, 0.35),
+      rubber: mat("gear-rubber", "#252a2c", null, 0.9),
+      accent: mat("gear-accent", "#a66b37", null, 0.55),
+      bayInterior: gearBayInterior
+    };
+    return gearMats;
+  }
+  function applyGearPose(d, comp = 0) {
+    const doorRaw = BABYLON.Scalar.Clamp(d / 0.28, 0, 1);
+    const doorT = doorRaw * doorRaw * (3 - 2 * doorRaw);
+    const extRaw = BABYLON.Scalar.Clamp((d - 0.20) / 0.80, 0, 1);
+    const extT = extRaw * extRaw * (3 - 2 * extRaw);
+    const showGear = extT > 0.01;
+    const showCavity = doorT > 0.02;
+    landingStruts.forEach(({ pivot, side, cavity, doorL, doorR, pivotY, bayTopY, scale }) => {
+      if (doorL) doorL.rotation.z = -doorT * 1.72;
+      if (doorR) doorR.rotation.z = doorT * 1.72;
+      if (cavity) cavity.setEnabled(showCavity);
+      pivot.setEnabled(showGear);
+      if (showGear) {
+        pivot.rotation.z = side * (1 - extT) * 1.15;
+        pivot.scaling.set(scale, scale * (0.28 + extT * (0.72 - comp)), scale);
+        pivot.position.y = bayTopY - extT * (bayTopY - pivotY) + comp * 0.32 * scale;
+      }
+    });
+  }
+  function rebuildLandingGear(sc) {
+    if (!shipRoot) return;
+    if (gearGroup) {
+      gearGroup.dispose(false, false); // keep shared gearMats alive
+      gearGroup = null;
+    }
+    landingStruts = [];
+    const gm = ensureGearMats();
+    const g = sc?.gear || DEFAULT_GEAR_CFG;
+    const { bayY, pivotY, bayW, bayD, cavH, neckH, positions } = g;
+    const scale = g.scale ?? 1.0;
+    const bayTopY = bayY + 0.12;
+
+    gearGroup = new BABYLON.TransformNode("landing-gear-group", scene);
+    gearGroup.parent = shipRoot;
+
+    function gearRod(name, parent, start, end, diameter, material) {
+      const a = new BABYLON.Vector3(...start);
+      const b = new BABYLON.Vector3(...end);
+      const direction = b.subtract(a);
+      const length = direction.length();
+      const rod = BABYLON.MeshBuilder.CreateCylinder(name, { height: length, diameter, tessellation: 10 }, scene);
+      rod.parent = parent;
+      rod.position = a.add(b).scale(0.5);
+      const up = BABYLON.Vector3.Up();
+      const dir = direction.normalize();
+      const axis = BABYLON.Vector3.Cross(up, dir);
+      if (axis.lengthSquared() > 0.0001) {
+        rod.rotationQuaternion = BABYLON.Quaternion.RotationAxis(
+          axis.normalize(),
+          Math.acos(BABYLON.Scalar.Clamp(BABYLON.Vector3.Dot(up, dir), -1, 1))
+        );
+      }
+      rod.material = material;
+      rod.isPickable = false;
+      return rod;
+    }
+    function gearJoint(name, parent, position, radius, material) {
+      const joint = BABYLON.MeshBuilder.CreateSphere(name, { diameter: radius * 2, segments: 12 }, scene);
+      joint.parent = parent;
+      joint.position.set(...position);
+      joint.material = material;
+      joint.isPickable = false;
+      return joint;
+    }
+
+    positions.forEach(([sx, sz], idx) => {
+      const side = Math.sign(sx) || 1;
+
+      // 0. Recessed underside landing-gear bay + twin hinged clamshell doors
+      const bay = new BABYLON.TransformNode(`gear-bay-${idx}`, scene);
+      bay.parent = gearGroup;
+      bay.position.set(sx, bayY, sz);
+
+      const frameT = 0.045, frameH = 0.055;
+      const fNorth = BABYLON.MeshBuilder.CreateBox(`gear-bay-fn-${idx}`, { width: bayW + frameT * 2, height: frameH, depth: frameT }, scene);
+      fNorth.parent = bay; fNorth.position.set(0, 0, bayD * 0.5 + frameT * 0.5); fNorth.material = gm.steel; fNorth.isPickable = false;
+      const fSouth = BABYLON.MeshBuilder.CreateBox(`gear-bay-fs-${idx}`, { width: bayW + frameT * 2, height: frameH, depth: frameT }, scene);
+      fSouth.parent = bay; fSouth.position.set(0, 0, -bayD * 0.5 - frameT * 0.5); fSouth.material = gm.steel; fSouth.isPickable = false;
+      const fWest = BABYLON.MeshBuilder.CreateBox(`gear-bay-fw-${idx}`, { width: frameT, height: frameH, depth: bayD }, scene);
+      fWest.parent = bay; fWest.position.set(-bayW * 0.5 - frameT * 0.5, 0, 0); fWest.material = gm.steel; fWest.isPickable = false;
+      const fEast = BABYLON.MeshBuilder.CreateBox(`gear-bay-fe-${idx}`, { width: frameT, height: frameH, depth: bayD }, scene);
+      fEast.parent = bay; fEast.position.set(bayW * 0.5 + frameT * 0.5, 0, 0); fEast.material = gm.steel; fEast.isPickable = false;
+
+      const cavity = new BABYLON.TransformNode(`gear-bay-cavity-${idx}`, scene);
+      cavity.parent = bay;
+      const cTop = BABYLON.MeshBuilder.CreateBox(`gear-bay-top-${idx}`, { width: bayW, height: 0.04, depth: bayD }, scene);
+      cTop.parent = cavity; cTop.position.y = cavH; cTop.material = gm.bayInterior; cTop.isPickable = false;
+      const cN = BABYLON.MeshBuilder.CreateBox(`gear-bay-wn-${idx}`, { width: bayW, height: cavH, depth: 0.04 }, scene);
+      cN.parent = cavity; cN.position.set(0, cavH * 0.5, bayD * 0.5); cN.material = gm.bayInterior; cN.isPickable = false;
+      const cS = BABYLON.MeshBuilder.CreateBox(`gear-bay-ws-${idx}`, { width: bayW, height: cavH, depth: 0.04 }, scene);
+      cS.parent = cavity; cS.position.set(0, cavH * 0.5, -bayD * 0.5); cS.material = gm.bayInterior; cS.isPickable = false;
+      const cW = BABYLON.MeshBuilder.CreateBox(`gear-bay-ww-${idx}`, { width: 0.04, height: cavH, depth: bayD }, scene);
+      cW.parent = cavity; cW.position.set(-bayW * 0.5, cavH * 0.5, 0); cW.material = gm.bayInterior; cW.isPickable = false;
+      const cE = BABYLON.MeshBuilder.CreateBox(`gear-bay-we-${idx}`, { width: 0.04, height: cavH, depth: bayD }, scene);
+      cE.parent = cavity; cE.position.set(bayW * 0.5, cavH * 0.5, 0); cE.material = gm.bayInterior; cE.isPickable = false;
+      [-bayD * 0.25, bayD * 0.25].forEach((rz, ri) => {
+        const ribIn = BABYLON.MeshBuilder.CreateBox(`gear-bay-rib-${idx}-${ri}`, { width: bayW - 0.06, height: 0.04, depth: 0.05 }, scene);
+        ribIn.parent = cavity; ribIn.position.set(0, cavH - 0.025, rz); ribIn.material = gm.dark; ribIn.isPickable = false;
+      });
+
+      const doorW = bayW * 0.5 - 0.01;
+      const doorPivotL = new BABYLON.TransformNode(`gear-door-pl-${idx}`, scene);
+      doorPivotL.parent = bay;
+      doorPivotL.position.set(-bayW * 0.5, -0.02, 0);
+      const doorPanelL = BABYLON.MeshBuilder.CreateBox(`gear-door-l-${idx}`, { width: doorW, height: 0.035, depth: bayD - 0.04 }, scene);
+      doorPanelL.parent = doorPivotL; doorPanelL.position.x = doorW * 0.5; doorPanelL.material = gm.dark; doorPanelL.isPickable = false;
+      const doorTrimL = BABYLON.MeshBuilder.CreateBox(`gear-door-tl-${idx}`, { width: 0.05, height: 0.04, depth: bayD - 0.14 }, scene);
+      doorTrimL.parent = doorPivotL; doorTrimL.position.x = doorW - 0.04; doorTrimL.material = gm.accent; doorTrimL.isPickable = false;
+
+      const doorPivotR = new BABYLON.TransformNode(`gear-door-pr-${idx}`, scene);
+      doorPivotR.parent = bay;
+      doorPivotR.position.set(bayW * 0.5, -0.02, 0);
+      const doorPanelR = BABYLON.MeshBuilder.CreateBox(`gear-door-r-${idx}`, { width: doorW, height: 0.035, depth: bayD - 0.04 }, scene);
+      doorPanelR.parent = doorPivotR; doorPanelR.position.x = -doorW * 0.5; doorPanelR.material = gm.dark; doorPanelR.isPickable = false;
+      const doorTrimR = BABYLON.MeshBuilder.CreateBox(`gear-door-tr-${idx}`, { width: 0.05, height: 0.04, depth: bayD - 0.14 }, scene);
+      doorTrimR.parent = doorPivotR; doorTrimR.position.x = -doorW + 0.04; doorTrimR.material = gm.accent; doorTrimR.isPickable = false;
+
+      const pivot = new BABYLON.TransformNode(`gear-pivot-${idx}`, scene);
+      pivot.parent = gearGroup;
+      pivot.position.set(sx, pivotY, sz);
+      pivot.scaling.setAll(scale);
+
+      // 1. Reinforced upper mounting assembly + connecting neck into recessed bay
+      const mount = BABYLON.MeshBuilder.CreateBox(`gear-mount-${idx}`, { width: 0.48, height: 0.34, depth: 0.52 }, scene);
+      mount.parent = pivot; mount.position.y = 0.05; mount.material = gm.dark; mount.isPickable = false;
+      const neck = BABYLON.MeshBuilder.CreateCylinder(`gear-upper-neck-${idx}`, { height: neckH, diameter: 0.24, tessellation: 10 }, scene);
+      neck.parent = pivot; neck.position.y = neckH * 0.5 - 0.02; neck.material = gm.dark; neck.isPickable = false;
+      gearJoint(`gear-hinge-${idx}`, pivot, [0, -0.12, 0], 0.19, gm.steel);
+
+      // 2. Main angled landing strut + muted-bronze upper collar
+      gearRod(`gear-main-${idx}`, pivot, [0, -0.15, 0], [side * 0.17, -1.30, 0], 0.19, gm.metal);
+      const collar = BABYLON.MeshBuilder.CreateCylinder(`gear-collar-${idx}`, { height: 0.20, diameter: 0.27, tessellation: 12 }, scene);
+      collar.parent = pivot; collar.position.set(side * 0.02, -0.35, 0); collar.material = gm.accent; collar.isPickable = false;
+
+      // 3. Exposed hydraulic piston + cylinder housing
+      gearRod(`gear-piston-${idx}`, pivot, [side * 0.11, -0.45, 0.10], [side * 0.23, -1.35, 0.10], 0.075, gm.steel);
+      gearRod(`gear-hydraulic-${idx}`, pivot, [side * 0.09, -0.43, 0.10], [side * 0.15, -0.95, 0.10], 0.13, gm.dark);
+
+      // 4. Diagonal structural reinforcement
+      gearRod(`gear-brace-a-${idx}`, pivot, [0, -0.40, 0], [side * 0.42, -1.28, 0], 0.085, gm.metal);
+      gearRod(`gear-brace-b-${idx}`, pivot, [0, -0.40, 0], [side * 0.17, -1.28, 0.38], 0.075, gm.metal);
+      gearJoint(`gear-lower-joint-${idx}`, pivot, [side * 0.17, -1.28, 0], 0.11, gm.steel);
+
+      // 5. Circular landing foot assembly
+      const footRoot = new BABYLON.TransformNode(`gear-foot-root-${idx}`, scene);
+      footRoot.parent = pivot;
+      footRoot.position.set(side * 0.17, -1.42, 0);
+      const connector = BABYLON.MeshBuilder.CreateCylinder(`gear-foot-connector-${idx}`, { height: 0.22, diameter: 0.17, tessellation: 10 }, scene);
+      connector.parent = footRoot; connector.position.y = -0.02; connector.material = gm.steel; connector.isPickable = false;
+      const foot = BABYLON.MeshBuilder.CreateCylinder(`gear-foot-${idx}`, { height: 0.14, diameter: 0.82, tessellation: 20 }, scene);
+      foot.parent = footRoot; foot.position.y = -0.17; foot.material = gm.metal; foot.isPickable = false;
+      const rubberPad = BABYLON.MeshBuilder.CreateCylinder(`gear-rubber-${idx}`, { height: 0.055, diameter: 0.72, tessellation: 20 }, scene);
+      rubberPad.parent = footRoot; rubberPad.position.y = -0.265; rubberPad.material = gm.rubber; rubberPad.isPickable = false;
+      const rim = BABYLON.MeshBuilder.CreateTorus(`gear-rim-${idx}`, { diameter: 0.78, thickness: 0.045, tessellation: 20 }, scene);
+      rim.parent = footRoot; rim.position.y = -0.09; rim.material = gm.steel; rim.isPickable = false;
+      for (let i = 0; i < 4; i++) {
+        const rib = BABYLON.MeshBuilder.CreateBox(`gear-rib-${idx}-${i}`, { width: 0.10, height: 0.045, depth: 0.48 }, scene);
+        rib.parent = footRoot; rib.position.y = -0.205; rib.rotation.y = (Math.PI * 2 * i) / 4; rib.material = gm.dark; rib.isPickable = false;
+      }
+
+      landingStruts.push({ pivot, side, bay, cavity, doorL: doorPivotL, doorR: doorPivotR, pivotY, bayTopY, scale });
+    });
+
+    applyGearPose(shipPhys.gearDeploy, shipPhys.gearCompression);
+  }
+  // Landed attitude from the active ship's 4 landing-gear feet: height + pitch/roll so the hull follows the slope.
   function shipGroundPose(x,z,yaw){
+    const sc=currentShip();
+    const g=sc?.gear||DEFAULT_GEAR_CFG;
+    const [fl,fr,bl,br]=g.positions;
     const c=Math.cos(yaw),s=Math.sin(yaw);
     const at=(lx,lz)=>heightAt(x+lx*c+lz*s,z-lx*s+lz*c);
-    const FL=at(-1.65,1.3),FR=at(1.65,1.3),BL=at(-1.65,-1.55),BR=at(1.65,-1.55);
+    const FL=at(fl[0],fl[1]),FR=at(fr[0],fr[1]),BL=at(bl[0],bl[1]),BR=at(br[0],br[1]);
+    const spanZ=Math.max(0.5,(fl[1]+fr[1])/2-(bl[1]+br[1])/2);
+    const spanX=Math.max(0.5,(fr[0]+br[0])/2-(fl[0]+bl[0])/2);
     return {
-      y:Math.max((FL+FR+BL+BR)/4,heightAt(x,z))+1.45,
-      pitch:-Math.atan2((FL+FR)/2-(BL+BR)/2,2.85),
-      roll:Math.atan2((FR+BR)/2-(FL+BL)/2,3.3)
+      y:Math.max((FL+FR+BL+BR)/4,heightAt(x,z))+shipGroundOffset(sc),
+      pitch:-Math.atan2((FL+FR)/2-(BL+BR)/2,spanZ),
+      roll:Math.atan2((FR+BR)/2-(FL+BL)/2,spanX)
     };
   }
   function parkShip(x,z,yaw){
@@ -2557,26 +2847,22 @@
     return new BABYLON.Vector3(hL-hR,2*e,hD-hU).normalize();
   }
   function updateGearAndGroundFX(dt, alt, groundY, vSpeed, slopeAngle){
-    const wantDeploy=shipPhys.autoLanding||shipPhys.manualGear||alt<16||!state.flying;
-    shipPhys.landingGear=wantDeploy;
-    const targetDeploy=wantDeploy?1:0;
-    shipPhys.gearDeploy=BABYLON.Scalar.Lerp(shipPhys.gearDeploy,targetDeploy,Math.min(1,dt*3.2));
-    if(Math.abs(shipPhys.gearDeploy-targetDeploy)<0.01)shipPhys.gearDeploy=targetDeploy;
-    shipPhys.gearCompression=BABYLON.Scalar.Lerp(shipPhys.gearCompression,0,Math.min(1,dt*6.0));
-    landingStruts.forEach(({pivot,side})=>{
-      const d=shipPhys.gearDeploy;
-      pivot.rotation.z=side*(1-d)*1.38;
-      pivot.scaling.y=0.35+d*(0.65-shipPhys.gearCompression);
-      pivot.position.y=-0.25+shipPhys.gearCompression*0.32;
-    });
+    // 3 states: Flying (stowed/invisible), Landing Preparation (doors open & gear extends), Landed (extended & locked)
+    const wantDeploy = shipPhys.autoLanding || shipPhys.manualGear || (shipPhys.autoDescent && alt < 60) || !state.flying;
+    shipPhys.landingGear = wantDeploy;
+    const targetDeploy = wantDeploy ? 1 : 0;
+    const step = dt * 0.95; // ~1.05 s full aircraft-style bay-door + strut sequence
+    if (shipPhys.gearDeploy < targetDeploy) {
+      shipPhys.gearDeploy = Math.min(targetDeploy, shipPhys.gearDeploy + step);
+    } else if (shipPhys.gearDeploy > targetDeploy) {
+      shipPhys.gearDeploy = Math.max(targetDeploy, shipPhys.gearDeploy - step);
+    }
+    shipPhys.gearCompression = BABYLON.Scalar.Lerp(shipPhys.gearCompression, 0, Math.min(1, dt * 6.0));
 
-    const showRetro=state.flying&&(shipPhys.autoLanding||shipPhys.autoDescent||keys.KeyC||keys.ControlLeft||keys.ControlRight||keys.Space||shipPhys.braking||(alt<9&&shipPhys.vel.length()<18));
-    retroCones.forEach((cone,i)=>{
-      const flicker=0.8+Math.sin(time*38+i*1.7)*0.22;
-      const intensity=shipPhys.autoLanding?1.0:(keys.Space?0.9:alt<6?0.65:0.45);
-      cone.scaling.set(0.75,intensity*flicker,0.75);
-      if(cone.material)cone.material.alpha=showRetro?0.62*intensity*flicker:0;
-    });
+    applyGearPose(shipPhys.gearDeploy, shipPhys.gearCompression);
+
+    // Hybrid multi-layer industrial VTOL thrusters when climbing up or landing
+    updateVtolThrusters(dt, alt);
 
     if(landingPad){
       const showPad=state.flying&&(shipPhys.autoLanding||alt<26);
@@ -2697,6 +2983,8 @@
     shipPhys.vel.set(0,0,0);shipPhys.yawVel=0;shipPhys.pitchVel=0;shipPhys.rollVel=0;
     shipPhys.boosting=false;shipPhys.braking=false;
     shipPhys.hardLock=null;shipPhys.lock=null;shipPhys.lead=null;shipPhys.tracking=false;
+    shipPhys.gearDeploy=1.0;shipPhys.gearCompression=0;shipPhys.landingGear=true;
+    applyGearPose(1.0, 0);
     parkShip(shipRoot.position.x,shipRoot.position.z,shipRoot.rotation.y);
     playerRoot.setEnabled(true);
     setPlayerBodyVisible(!camState.fpMode);
@@ -2839,7 +3127,7 @@
     const mesh=boltBase.createInstance("ship-bolt");
     mesh.isPickable=false;mesh.position.copyFrom(muzzle);mesh.lookAt(muzzle.add(vel));
     plasmaBolts.push({mesh,pos:muzzle.clone(),vel,life:G.life});
-    shipPhys.heat=Math.min(100,shipPhys.heat+G.heat);shipPhys.coolT=G.coolDelay;
+    shipPhys.heat=Math.min(100,shipPhys.heat+G.heat*(currentShip().heatMul||1));shipPhys.coolT=G.coolDelay;
     if(shipPhys.heat>=100){shipPhys.overheated=true;toast("CANNONS OVERHEATED — VENTING");}
     const f=shipFlashes[bi];
     f.setEnabled(true);f.scaling.set(0.6+Math.random()*0.4,0.6+Math.random()*0.4,1.4+Math.random()*0.8);
@@ -2934,7 +3222,7 @@
       for(const m of monsters){ // small plasma splash
         if(m.dead)continue;
         const c=monsterCenter(m),dd=V3.Distance(c,p),reach=G.splashR+m.radius;
-        if(dd<reach){const k=1-dd/reach,dir=c.subtract(p);dir.y=Math.max(dir.y,0)+0.6;dir.normalize();damageMonster(m,G.damage*G.splashK*k,dir.scale(G.impulse*0.6*k));}
+        if(dd<reach){const k=1-dd/reach,dir=c.subtract(p);dir.y=Math.max(dir.y,0)+0.6;dir.normalize();damageMonster(m,G.damage*(currentShip().attMul||1)*G.splashK*k,dir.scale(G.impulse*0.6*k));}
       }
     }else spawnSpark(p,"#e3f4ff",1.0);
     for(let j=resources.length-1;j>=0;j--){
@@ -2963,7 +3251,7 @@
         const h=segClosest(b.pos,next,monsterCenter(m));
         const hitPad=m.cfg.kind==="raider"?2.2:0.6;
         if(h.d<m.radius+hitPad){
-          damageMonster(m,G.damage,b.vel.normalizeToNew().scale(G.impulse));
+          damageMonster(m,G.damage*(currentShip().attMul||1),b.vel.normalizeToNew().scale(G.impulse));
           boltImpact(h.p,false);done=true;break;
         }
       }
@@ -3090,12 +3378,13 @@
       if(shipPhys.boosting){
         shipPhys.boostEnergy=Math.max(0,shipPhys.boostEnergy-28*dt);
       }else{
-        shipPhys.boostEnergy=Math.min(100,shipPhys.boostEnergy+16*dt);
+        shipPhys.boostEnergy=Math.min(100,shipPhys.boostEnergy+16*(currentShip().boostRegenMul||1)*dt);
       }
 
       const pitch=shipRoot.rotation.x,yaw=shipRoot.rotation.y;
       const forward=new BABYLON.Vector3(Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).normalize();
-      const thrustPower=shipPhys.boosting?68:36;
+      const sm=currentShip().speedMul||1;
+      const thrustPower=(shipPhys.boosting?68:36)*sm;
       const fuelOk=shipSys.fuel>0;
       if(keys.KeyW&&fuelOk)shipPhys.vel.addInPlace(forward.scale(thrustPower*dt));
       if(keys.KeyS)shipPhys.vel.addInPlace(forward.scale(-24*dt));
@@ -3123,7 +3412,7 @@
       }
 
       // Clamp max velocity (higher speed cap in upper orbit / space vacuum!)
-      const maxSpeed=(shipPhys.boosting?88:52)+spaceDragT*42;
+      const maxSpeed=((shipPhys.boosting?88:52)+spaceDragT*42)*sm;
       const spdNow=shipPhys.vel.length();
       if(spdNow>maxSpeed)shipPhys.vel.scaleInPlace(maxSpeed/spdNow);
       state.flightSpeed=shipPhys.vel.length()/60;
@@ -3138,7 +3427,7 @@
 
       // Terrain collision with gear compression & hard-impact feedback
       const groundY=heightAt(shipRoot.position.x,shipRoot.position.z);
-      const minY=groundY+1.45;
+      const minY=groundY+shipGroundOffset(currentShip());
       if(shipRoot.position.y<minY){
         shipTerrainImpact(); // hull damage from speed into the ground
         if(shipSys.crashing)return;
@@ -3164,24 +3453,13 @@
     const yaw=shipRoot.rotation.y;
     updateGearAndGroundFX(dt,alt,groundY,vSpeed,slopeAngle);
 
-    // Dynamic exhaust glow & flare
-    shipExhaust.forEach((mesh,i)=>{
-      const pulse=0.8+Math.sin(time*(shipPhys.boosting?32:18)+i)*0.22;
-      const throttleScale=shipPhys.touchdownTimer>=0?0.25:0.55+Math.min(1.6,spd/26)+(shipPhys.boosting?0.9:0);
-      mesh.scaling.set(0.75+(shipPhys.boosting?0.3:0),pulse*throttleScale*0.65,throttleScale*1.5);
-      if(mesh.material){
-        mesh.material.emissiveColor=shipPhys.boosting
-          ?new BABYLON.Color3(0.45,0.95,1.0)
-          :shipPhys.braking||shipPhys.autoLanding
-            ?new BABYLON.Color3(0.95,0.48,0.22)
-            :new BABYLON.Color3(0.1,0.65,0.72);
-      }
-    });
+    // Dynamic multi-layer plasma thruster plumes + trailing spark particles
+    updateThrusters(dt,spd);
 
     // Update Flight Telemetry HUD
     const hdg=(((yaw*180/Math.PI)%360)+360)%360;
     const vsSign=vSpeed>=0?"+":"";
-    const gearLabel=shipPhys.autoLanding?"AUTOLAND":shipPhys.autoDescent?"DESCENT":shipPhys.gearDeploy>0.85?"GEAR":shipPhys.gearDeploy>0.1?"DEPLOY":"UP";
+    const gearLabel=shipPhys.autoLanding?"AUTOLAND":shipPhys.autoDescent?"DESCENT":shipPhys.gearDeploy>=0.98?"GEAR":shipPhys.gearDeploy>0.02?(shipPhys.landingGear?"EXTEND":"RETRACT"):"UP";
     $("flightSpeed").textContent=`${Math.round((cruise.active?cruise.u:spd)*14)} KM/H`;
     $("flightAltitude").textContent=`ALT ${alt.toFixed(0)} M`;
     if($("flightVS"))$("flightVS").textContent=`${vsSign}${vSpeed.toFixed(1)} M/S`;
@@ -3392,7 +3670,7 @@
       updateTarget();
       const nearShip=BABYLON.Vector3.Distance(playerRoot.position,shipRoot.position)<23;
       const fp=$("flightPrompt");
-      fp.innerHTML=`<kbd>F</kbd> BOARD RANGER SURVEYOR`;
+      fp.innerHTML=`<kbd>F</kbd> BOARD ${currentShip().name}`;
       fp.classList.toggle("active",nearShip);
     }
   }
@@ -4107,7 +4385,7 @@
     if(type==="map"&&mapTab)activeMapTab=mapTab;
     let html=`<button class="modal-close" id="closeModal">CLOSE ✕</button>`;
     openPanelType=type;
-    modal.classList.toggle("modal-wide",type==="inventory");
+    modal.classList.toggle("modal-wide",type==="inventory"||type==="ship");
     modal.classList.toggle("modal-xl",type==="map"&&activeMapTab==="surface");
     if(type==="inventory"){
       html+=inventoryPanelHTML();
@@ -5193,7 +5471,7 @@
   /* ---------- fuel / hull ---------- */
   function burnFuel(dt,rate){
     if(shipSys.fuel<=0)return;
-    shipSys.fuel=Math.max(0,shipSys.fuel-rate*dt);
+    shipSys.fuel=Math.max(0,shipSys.fuel-rate*(currentShip().fuelMul||1)*dt);
     if(shipSys.fuel<=0){toast("FUEL DEPLETED — MAIN ENGINES OFFLINE · [F] RESERVE THRUSTERS AUTO-LAND");shipPhys.pulseTarget=null;}
   }
   function addFuel(n){shipSys.fuel=Math.min(100,shipSys.fuel+n);toast(`FUEL CELL LOADED — FUEL ${Math.round(shipSys.fuel)}%`);}
@@ -5210,6 +5488,8 @@
   function shipTakeDamage(d,src){
     if(!state.flying||shipSys.crashing||d<=0)return;
     shipSys.lastHit=time;
+    const sc=currentShip();
+    d*=sc.dmgTakenMul||1;
     const absorbed=Math.min(shipPhys.shields,d*0.8);shipPhys.shields-=absorbed;d-=absorbed;
     const before=shipSys.hull;shipSys.hull=Math.max(0,shipSys.hull-d);
     damageFlash=Math.min(1,damageFlash+0.1+d*0.02);camShake=Math.max(camShake,0.1+Math.min(0.6,d*0.02));
@@ -5267,7 +5547,7 @@
     toast("RANGER DOWN — HULL BREACHED · REPAIR WITH HULL PLATING OR REPAIR KITS [K]");
   }
   function updateShipSystems(dt){
-    if(time-shipSys.lastHit>SHIP_SYS.shieldDelay&&!shipSys.crashed&&!shipSys.crashing)shipPhys.shields=Math.min(100,shipPhys.shields+SHIP_SYS.shieldRegen*(0.4+0.6*env.solar)*dt);
+    if(time-shipSys.lastHit>SHIP_SYS.shieldDelay&&!shipSys.crashed&&!shipSys.crashing)shipPhys.shields=Math.min(100,shipPhys.shields+SHIP_SYS.shieldRegen*(currentShip().shieldRegenMul||1)*(0.4+0.6*env.solar)*dt);
     if(state.flying&&!shipSys.crashing)warnOnce("fuel20",shipSys.fuel<20&&shipSys.fuel>0,"FUEL 20% — FIND FUEL CELLS: LYSARA FUEL DEPOTS · CARGO PODS · WRECKS · STATIONS");
     const lbl=$("shipStatusLabel");
     if(lbl){
@@ -5658,18 +5938,419 @@
   }
 
   /* ---------- ship panel (K) ---------- */
+  // ============================================================
+  // HYBRID SPACECRAFT PROPULSION SYSTEM
+  // Babylon.js | Layered procedural plasma + particles
+  // ============================================================
+  let thrusterGroup = null;
+  let thrusterPlumes = [];
+  let thrusterMats = null;
+  let thrusterJets = [];
+  let vtolGroup = null;
+  let vtolPlumes = [];
+  let vtolMats = null;
+  let vtolJets = [];
+
+  function makeGlowSpriteTex() {
+    const S = 128;
+    const tex = new BABYLON.DynamicTexture("thruster-plasma-texture", { width: S, height: S }, scene, false);
+    const ctx = tex.getContext();
+    const grad = ctx.createRadialGradient(S / 2, S / 2, 1, S / 2, S / 2, S / 2);
+    grad.addColorStop(0.0, "rgba(255,255,255,1)");
+    grad.addColorStop(0.18, "rgba(190,240,255,0.95)");
+    grad.addColorStop(0.42, "rgba(60,175,255,0.65)");
+    grad.addColorStop(0.72, "rgba(20,100,255,0.22)");
+    grad.addColorStop(1.0, "rgba(0,0,0,0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, S, S);
+    tex.hasAlpha = true;
+    tex.update(false);
+    return tex;
+  }
+  function ensureThrusterMats() {
+    if (thrusterMats) return thrusterMats;
+    const texture = makeGlowSpriteTex();
+    function makeMaterial(name, color, alpha) {
+      const mat = new BABYLON.StandardMaterial(name, scene);
+      mat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+      mat.emissiveColor = new BABYLON.Color3(color[0], color[1], color[2]);
+      mat.disableLighting = true;
+      mat.backFaceCulling = false;
+      mat.fogEnabled = false;
+      mat.alpha = alpha;
+      mat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+      mat.needDepthPrePass = false;
+      return mat;
+    }
+    const outer = makeMaterial("thruster-outer-plasma", [0.12, 0.45, 1.0], 0.25);
+    const main = makeMaterial("thruster-main-plasma", [0.25, 0.75, 1.0], 0.65);
+    const core = makeMaterial("thruster-inner-core", [0.85, 0.96, 1.0], 0.95);
+    const glow = new BABYLON.StandardMaterial("thruster-nozzle-glow", scene);
+    glow.diffuseTexture = texture;
+    glow.emissiveTexture = texture;
+    glow.useAlphaFromDiffuseTexture = true;
+    glow.diffuseColor = new BABYLON.Color3(0, 0, 0);
+    glow.emissiveColor = new BABYLON.Color3(0.35, 0.75, 1);
+    glow.disableLighting = true;
+    glow.backFaceCulling = false;
+    glow.fogEnabled = false;
+    glow.alphaMode = BABYLON.Engine.ALPHA_ADD;
+    glow.alpha = 0.7;
+    thrusterMats = { texture, outer, main, core, glow };
+    return thrusterMats;
+  }
+  function createPlumeLayer(name, parent, material, width) {
+    const mesh = BABYLON.MeshBuilder.CreateCylinder(
+      name,
+      { height: 1, diameterBottom: 0.8, diameterTop: 0.025, tessellation: 16, cap: BABYLON.Mesh.NO_CAP },
+      scene
+    );
+    mesh.parent = parent;
+    // Cylinder extends along local Y; rotate so exhaust travels backward along local -Z.
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.scaling.set(width, 1, width);
+    mesh.material = material;
+    mesh.isPickable = false;
+    mesh.alwaysSelectAsActiveMesh = true;
+    return mesh;
+  }
+  function rebuildThrusters(sc) {
+    if (!shipRoot) return;
+    thrusterJets.forEach(ps => ps.dispose(false));
+    thrusterJets = [];
+    if (thrusterGroup) {
+      thrusterGroup.dispose(false, false);
+      thrusterGroup = null;
+    }
+    thrusterPlumes = [];
+    shipExhaust = [];
+    const tm = ensureThrusterMats();
+    thrusterGroup = new BABYLON.TransformNode("thruster-group", scene);
+    thrusterGroup.parent = shipRoot;
+    const nozzles = (sc && sc.nozzles) || [[-1.0, 0.2, -3.0, 0.75], [1.0, 0.2, -3.0, 0.75]];
+    nozzles.forEach(([nx, ny, nz, sz], idx) => {
+      const root = new BABYLON.TransformNode(`thruster-nozzle-${idx}`, scene);
+      root.parent = thrusterGroup;
+      root.position.set(nx, ny, nz);
+      // A. Nozzle glow
+      const halo = BABYLON.MeshBuilder.CreatePlane(`thruster-halo-${idx}`, { size: sz * 1.1 }, scene);
+      halo.parent = root;
+      halo.position.z = -0.025;
+      halo.material = tm.glow;
+      halo.isPickable = false;
+      // B. Three layered plasma exhaust meshes
+      const outer = createPlumeLayer(`thruster-outer-${idx}`, root, tm.outer, sz * 0.55);
+      const main = createPlumeLayer(`thruster-main-${idx}`, root, tm.main, sz * 0.39);
+      const core = createPlumeLayer(`thruster-core-${idx}`, root, tm.core, sz * 0.19);
+      // C. Particle exhaust
+      const ps = new BABYLON.ParticleSystem(`thruster-particles-${idx}`, 120, scene);
+      ps.particleTexture = tm.texture;
+      ps.emitter = root;
+      ps.isLocal = true;
+      const r = sz * 0.12;
+      ps.minEmitBox = new V3(-r, -r, -0.025);
+      ps.maxEmitBox = new V3(r, r, 0.025);
+      ps.color1 = new BABYLON.Color4(0.8, 0.95, 1, 0.9);
+      ps.color2 = new BABYLON.Color4(0.15, 0.65, 1, 0.7);
+      ps.colorDead = new BABYLON.Color4(0.05, 0.2, 0.7, 0);
+      ps.minSize = sz * 0.035;
+      ps.maxSize = sz * 0.10;
+      ps.minLifeTime = 0.08;
+      ps.maxLifeTime = 0.18;
+      ps.direction1 = new V3(-0.2, -0.2, -18);
+      ps.direction2 = new V3(0.2, 0.2, -28);
+      ps.minEmitPower = 0.35;
+      ps.maxEmitPower = 0.75;
+      ps.emitRate = 45;
+      ps.blendMode = BABYLON.ParticleSystem.BLENDMODE_STANDARD;
+      ps.start();
+      thrusterJets.push(ps);
+      thrusterPlumes.push({ root, halo, outer, main, core, ps, sz, idx });
+      shipExhaust.push(halo);
+    });
+  }
+  function updateThrusters(dt, spd) {
+    if (!thrusterMats || !thrusterPlumes.length) return;
+    const boosting = !!shipPhys.boosting || (cruise.active && cruise.over);
+    const braking = !!(shipPhys.braking || shipPhys.autoLanding);
+    const landed = shipPhys.touchdownTimer >= 0 || (!state.flying);
+    const power = landed
+      ? 0.12
+      : clamp(0.42 + spd / 34 + (keys.KeyW ? 0.6 : 0) + (boosting ? 1.2 : 0) + (cruise.active ? 0.8 : 0), 0.2, 3.0);
+    let outerColor, mainColor, coreColor, glowColor;
+    if (boosting) {
+      outerColor = [0.95, 0.16, 0.035]; // Deep orange-red
+      mainColor = [1.0, 0.48, 0.12];    // Hot orange
+      coreColor = [0.65, 0.85, 1.0];    // Blue-white
+      glowColor = [1.0, 0.32, 0.10];
+    } else if (braking) {
+      outerColor = [0.65, 0.08, 0.025];
+      mainColor = [1.0, 0.30, 0.06];
+      coreColor = [1.0, 0.78, 0.48];
+      glowColor = [1.0, 0.25, 0.06];
+    } else {
+      outerColor = [0.35, 0.055, 0.025]; // Dark red
+      mainColor = [0.15, 0.48, 0.85];    // Engine blue
+      coreColor = [0.80, 0.90, 1.0];     // Hot blue-white
+      glowColor = [0.35, 0.48, 0.75];
+    }
+    const tm = thrusterMats;
+    tm.outer.emissiveColor.set(...outerColor);
+    tm.main.emissiveColor.set(...mainColor);
+    tm.core.emissiveColor.set(...coreColor);
+    tm.glow.emissiveColor.set(...glowColor);
+    tm.glow.alpha = landed ? 0.2 : boosting ? 0.85 : 0.6;
+    thrusterPlumes.forEach((plume) => {
+      const { halo, outer, main, core, ps, sz, idx } = plume;
+      const flicker = 0.96 + Math.sin(time * (boosting ? 55 : 30) + idx * 2.4) * 0.025 + Math.sin(time * 17 + idx) * 0.015;
+      let length;
+      if (landed) length = sz * 0.10;
+      else if (boosting) length = sz * (3.0 + power * 1.1);
+      else if (braking) length = sz * (1.0 + power * 0.35);
+      else length = sz * (0.85 + power * 0.65);
+      length *= flicker;
+      const baseWidth = landed ? 0.18 : boosting ? 1.18 : braking ? 0.85 : 0.75;
+      outer.scaling.set(sz * 0.55 * baseWidth, length, sz * 0.55 * baseWidth);
+      main.scaling.set(sz * 0.39 * baseWidth, length * 0.92, sz * 0.39 * baseWidth);
+      core.scaling.set(sz * 0.19 * baseWidth, length * 0.78, sz * 0.19 * baseWidth);
+      outer.position.z = -length * 0.5;
+      main.position.z = -length * 0.46;
+      core.position.z = -length * 0.39;
+      const haloScale = landed ? 0.35 : boosting ? 1.25 : 0.85;
+      halo.scaling.setAll(haloScale * flicker);
+      ps.emitRate = landed ? 0 : boosting ? 100 : braking ? 45 : 30;
+      const jetSpeed = landed ? 2 : boosting ? 30 : braking ? 16 : 10;
+      ps.direction1.set(-0.12, -0.12, -jetSpeed);
+      ps.direction2.set(0.12, 0.12, -jetSpeed * 1.15);
+      ps.minLifeTime = 0.08;
+      ps.maxLifeTime = boosting ? 0.20 : 0.14;
+      ps.minEmitPower = 0.3;
+      ps.maxEmitPower = boosting ? 0.9 : 0.55;
+      if (boosting) {
+        ps.color1.set(1.0, 0.55, 0.22, 0.65);
+        ps.color2.set(0.20, 0.48, 0.85, 0.35);
+      } else if (braking) {
+        ps.color1.set(1.0, 0.45, 0.12, 0.55);
+        ps.color2.set(0.65, 0.16, 0.04, 0.25);
+      } else {
+        ps.color1.set(0.45, 0.65, 0.90, 0.45);
+        ps.color2.set(0.85, 0.30, 0.10, 0.20);
+      }
+    });
+  }
+  function ensureVtolMats() {
+    if (vtolMats) return vtolMats;
+    const texture = ensureThrusterMats().texture;
+    function makeMaterial(name, color, alpha) {
+      const m = new BABYLON.StandardMaterial(name, scene);
+      m.diffuseColor = new BABYLON.Color3(0, 0, 0);
+      m.emissiveColor = new BABYLON.Color3(color[0], color[1], color[2]);
+      m.disableLighting = true;
+      m.backFaceCulling = false;
+      m.fogEnabled = false;
+      m.alpha = alpha;
+      m.alphaMode = BABYLON.Engine.ALPHA_ADD;
+      m.needDepthPrePass = false;
+      return m;
+    }
+    const outer = makeMaterial("vtol-outer-plasma", [0.95, 0.16, 0.035], 0.25);
+    const main = makeMaterial("vtol-main-plasma", [1.0, 0.48, 0.12], 0.65);
+    const core = makeMaterial("vtol-inner-core", [0.65, 0.85, 1.0], 0.95);
+    const glow = new BABYLON.StandardMaterial("vtol-nozzle-glow", scene);
+    glow.diffuseTexture = texture;
+    glow.emissiveTexture = texture;
+    glow.useAlphaFromDiffuseTexture = true;
+    glow.diffuseColor = new BABYLON.Color3(0, 0, 0);
+    glow.emissiveColor = new BABYLON.Color3(1.0, 0.32, 0.10);
+    glow.disableLighting = true;
+    glow.backFaceCulling = false;
+    glow.fogEnabled = false;
+    glow.alphaMode = BABYLON.Engine.ALPHA_ADD;
+    glow.alpha = 0.7;
+    vtolMats = { texture, outer, main, core, glow };
+    return vtolMats;
+  }
+  function rebuildVtolThrusters(sc) {
+    if (!shipRoot) return;
+    vtolJets.forEach(ps => ps.dispose(false));
+    vtolJets = [];
+    if (vtolGroup) {
+      vtolGroup.dispose(false, false);
+      vtolGroup = null;
+    }
+    vtolPlumes = [];
+    retroCones = [];
+    const vm = ensureVtolMats();
+    const g = sc?.gear || DEFAULT_GEAR_CFG;
+    const szBase = 0.56 * (g.scale ?? 1.0);
+    vtolGroup = new BABYLON.TransformNode("vtol-thruster-group", scene);
+    vtolGroup.parent = shipRoot;
+    // Align 4 belly hover nozzles inboard of the active ship's gear bays
+    const pos = g.positions || [[-1.0, 1.2], [1.0, 1.2], [-1.3, -1.4], [1.3, -1.4]];
+    pos.forEach(([px, pz], idx) => {
+      const root = new BABYLON.TransformNode(`vtol-nozzle-${idx}`, scene);
+      root.parent = vtolGroup;
+      root.position.set(px * 0.72, g.bayY - 0.04, pz * 0.88);
+      // Rotate so local -Z exhaust fires straight downward along ship -Y.
+      root.rotation.x = -Math.PI / 2;
+      const halo = BABYLON.MeshBuilder.CreatePlane(`vtol-halo-${idx}`, { size: szBase * 1.1 }, scene);
+      halo.parent = root;
+      halo.position.z = -0.025;
+      halo.material = vm.glow;
+      halo.isPickable = false;
+      const outer = createPlumeLayer(`vtol-outer-${idx}`, root, vm.outer, szBase * 0.55);
+      const main = createPlumeLayer(`vtol-main-${idx}`, root, vm.main, szBase * 0.39);
+      const core = createPlumeLayer(`vtol-core-${idx}`, root, vm.core, szBase * 0.19);
+      const ps = new BABYLON.ParticleSystem(`vtol-particles-${idx}`, 90, scene);
+      ps.particleTexture = vm.texture;
+      ps.emitter = root;
+      ps.isLocal = true;
+      const r = szBase * 0.12;
+      ps.minEmitBox = new V3(-r, -r, -0.025);
+      ps.maxEmitBox = new V3(r, r, 0.025);
+      ps.color1 = new BABYLON.Color4(1.0, 0.55, 0.22, 0.65);
+      ps.color2 = new BABYLON.Color4(0.20, 0.48, 0.85, 0.35);
+      ps.colorDead = new BABYLON.Color4(0.15, 0.08, 0.04, 0);
+      ps.minSize = szBase * 0.04;
+      ps.maxSize = szBase * 0.11;
+      ps.minLifeTime = 0.08;
+      ps.maxLifeTime = 0.18;
+      ps.direction1 = new V3(-0.12, -0.12, -14);
+      ps.direction2 = new V3(0.12, 0.12, -18);
+      ps.minEmitPower = 0.3;
+      ps.maxEmitPower = 0.7;
+      ps.emitRate = 0;
+      ps.blendMode = BABYLON.ParticleSystem.BLENDMODE_STANDARD;
+      ps.start();
+      root.setEnabled(false);
+      vtolJets.push(ps);
+      vtolPlumes.push({ root, halo, outer, main, core, ps, sz: szBase, idx });
+    });
+  }
+  function updateVtolThrusters(dt, alt) {
+    if (!vtolMats || !vtolPlumes.length) return;
+    const climbing = !!(state.flying && (keys.Space || shipPhys.vel.y > 2.0));
+    const landing = !!(state.flying && (shipPhys.autoLanding || shipPhys.autoDescent || keys.KeyC || keys.ControlLeft || keys.ControlRight || (alt < 12 && shipPhys.vel.length() < 20)));
+    const active = (climbing || landing) && shipPhys.touchdownTimer < 0;
+    const vm = vtolMats;
+    if (!active) {
+      vtolPlumes.forEach(({ root, ps }) => {
+        if (root.isEnabled()) root.setEnabled(false);
+        if (ps.emitRate !== 0) ps.emitRate = 0;
+      });
+      return;
+    }
+    // Same industrial rocket color profile as main engines (boost profile for climb, braking profile for landing)
+    if (climbing) {
+      vm.outer.emissiveColor.set(0.95, 0.16, 0.035);
+      vm.main.emissiveColor.set(1.0, 0.48, 0.12);
+      vm.core.emissiveColor.set(0.65, 0.85, 1.0);
+      vm.glow.emissiveColor.set(1.0, 0.32, 0.10);
+      vm.glow.alpha = 0.82;
+    } else {
+      vm.outer.emissiveColor.set(0.65, 0.08, 0.025);
+      vm.main.emissiveColor.set(1.0, 0.30, 0.06);
+      vm.core.emissiveColor.set(1.0, 0.78, 0.48);
+      vm.glow.emissiveColor.set(1.0, 0.25, 0.06);
+      vm.glow.alpha = shipPhys.autoLanding ? 0.76 : 0.62;
+    }
+    const power = climbing
+      ? (keys.Space ? 1.55 : clamp(0.85 + shipPhys.vel.y / 18, 0.75, 1.65))
+      : (shipPhys.autoLanding ? 1.35 : shipPhys.autoDescent ? 1.15 : alt < 6 ? 1.05 : 0.85);
+    vtolPlumes.forEach(({ root, halo, outer, main, core, ps, sz, idx }) => {
+      if (!root.isEnabled()) root.setEnabled(true);
+      const flicker = 0.95 + Math.sin(time * (climbing ? 52 : 34) + idx * 2.1) * 0.03 + Math.sin(time * 19 + idx) * 0.02;
+      const length = sz * (climbing ? (2.1 + power * 0.85) : (1.5 + power * 0.65)) * flicker;
+      const baseWidth = climbing ? 1.02 : 0.88;
+      outer.scaling.set(sz * 0.55 * baseWidth, length, sz * 0.55 * baseWidth);
+      main.scaling.set(sz * 0.39 * baseWidth, length * 0.92, sz * 0.39 * baseWidth);
+      core.scaling.set(sz * 0.19 * baseWidth, length * 0.78, sz * 0.19 * baseWidth);
+      outer.position.z = -length * 0.5;
+      main.position.z = -length * 0.46;
+      core.position.z = -length * 0.39;
+      halo.scaling.setAll((climbing ? 1.15 : 0.9) * flicker);
+      ps.emitRate = climbing ? 75 : (shipPhys.autoLanding ? 60 : 40);
+      const jetSpeed = climbing ? 24 : 16;
+      ps.direction1.set(-0.12, -0.12, -jetSpeed);
+      ps.direction2.set(0.12, 0.12, -jetSpeed * 1.15);
+      ps.minLifeTime = 0.08;
+      ps.maxLifeTime = climbing ? 0.18 : 0.14;
+      ps.minEmitPower = 0.3;
+      ps.maxEmitPower = climbing ? 0.8 : 0.55;
+      if (climbing) {
+        ps.color1.set(1.0, 0.55, 0.22, 0.65);
+        ps.color2.set(0.20, 0.48, 0.85, 0.35);
+      } else {
+        ps.color1.set(1.0, 0.45, 0.12, 0.55);
+        ps.color2.set(0.65, 0.16, 0.04, 0.25);
+      }
+    });
+  }
+  function selectShip(id){
+    const sc=shipById(id);
+    if(!sc||id===state.shipId)return false;
+    if(!atShip()){toast("RETURN TO YOUR SHIP TO SWAP MODELS");return false;}
+    const used=slotsUsed(state.cargo);
+    if(used>sc.hold){toast(`CARGO HOLD TOO FULL (${used}/${sc.hold} SLOTS) — OFFLOAD ITEMS FIRST`);return false;}
+    state.shipId=sc.id;
+    if(shipRoot)shipRoot.metadata.name=sc.name;
+    // Toggle cached 3D model nodes cleanly
+    Object.entries(shipModelsById).forEach(([k,node])=>{if(node&&!node.isDisposed?.())node.setEnabled(k===sc.id);});
+    if(shipModelsById[sc.id]&&!shipModelsById[sc.id].isDisposed?.()){
+      if(shipFallbackNode)shipFallbackNode.setEnabled(false);
+      shipModel=shipModelsById[sc.id];
+    }else if(sc.url){
+      if(shipFallbackNode)shipFallbackNode.setEnabled(true);
+      const holder=new BABYLON.TransformNode(`ship-model-${sc.id}`,scene);
+      holder.parent=shipRoot;
+      shipModelsById[sc.id]=holder;
+      shipModel=holder;
+      placeModel(sc.url,holder,sc.size,{byMax:true,tint:sc.tint,tintK:sc.tintK??0.15,yaw:sc.yaw||0}).then(res=>{
+        if(!res||holder.isDisposed?.())return;
+        res.holder.position.y=(sc.yLift!==undefined?sc.yLift:-res.ext.y*0.32);
+        if(state.shipId===sc.id&&shipFallbackNode)shipFallbackNode.setEnabled(false);
+      }).catch(()=>{});
+    }
+    const sh=document.querySelector(".ship-heading");
+    if(sh)sh.innerHTML=`${sc.name.split(" ")[0]} <span id="shipStatusLabel" class="${$("shipStatusLabel")?.className||"status-good"}">${$("shipStatusLabel")?.textContent||"FLIGHT READY"}</span>`;
+    rebuildThrusters(sc);
+    rebuildVtolThrusters(sc);
+    rebuildLandingGear(sc);
+    if(!state.flying&&shipRoot)parkShip(shipRoot.position.x,shipRoot.position.z,shipRoot.rotation.y);
+    toast(`${sc.name} DEPLOYED — ${sc.role} · HOLD ${sc.hold} SLOTS`);
+    return true;
+  }
   function shipPanelHTML(){
     const inv=new Proxy({},{get:(_,k)=>(state.inventory[k]||0)+(state.cargo[k]||0)}),near=atShip(),bar=(lbl,v,cls)=>`<div class="meter-row ship-meter"><span>${lbl}</span><div class="meter"><i class="${cls}" style="width:${clamp(v,0,100)}%"></i></div><b>${Math.round(v)}</b></div>`;
+    const sc=currentShip();
     const st=shipSys.crashed?`<span class="status-bad">DISABLED — HULL BREACHED</span>`:shipSys.fuel<=0?`<span class="status-bad">NO FUEL</span>`:shipSys.hull<SHIP_SYS.flyHull?`<span class="status-warn">DAMAGED</span>`:`<span class="status-good">FLIGHT READY</span>`;
     const dis=c=>near&&c?"":"disabled";
-    let h=`<div class="eyebrow">RANGER SURVEYOR / SHIP SYSTEMS</div><h2>RANGER SYSTEMS</h2>
-      <p class="sub">${st} · ${near?(state.flying?"Aboard":"Docked at the ship"):"Out of range — return to the Ranger (within 14 m) to service it."}</p>
-      <div class="ship-bars">${bar("HULL",shipSys.hull,"hullc")}${bar("SHIELD",shipPhys.shields,"oxygen")}${bar("FUEL",shipSys.fuel,"fuelc")}${bar("SCANNER",scanner.battery,"scanc")}${bar("TORCH",gear.torchBatt,"thermal")}${bar("BINOC",gear.binoBatt,"scanc")}</div>`;
+    const sBar=(lbl,pct,cls="")=>`<div class="hangar-bar"><span>${lbl}</span><div><i class="${cls}" style="width:${pct}%"></i></div></div>`;
+    let h=`<div class="eyebrow">${sc.name} / ${sc.role}</div><h2>SHIP SYSTEMS &amp; HANGAR</h2>
+      <p class="sub">${st} · ${near?(state.flying?"Aboard":"Docked at the ship"):"Out of range — return to the ship (within 14 m) to service or swap."}</p>
+      <div class="ship-bars">${bar("HULL",shipSys.hull,"hullc")}${bar("SHIELD",shipPhys.shields,"oxygen")}${bar("FUEL",shipSys.fuel,"fuelc")}${bar("SCANNER",scanner.battery,"scanc")}${bar("TORCH",gear.torchBatt,"thermal")}${bar("BINOC",gear.binoBatt,"scanc")}</div>
+      <div class="eyebrow" style="margin:12px 0 6px">HANGAR · SELECT SHIP (${slotsUsed(state.cargo)}/${sc.hold} CARGO USED)</div>
+      <div class="hangar-grid">${PLAYABLE_SHIPS.map(s=>{
+        const active=s.id===state.shipId;
+        const tooFull=slotsUsed(state.cargo)>s.hold;
+        return `<div class="hangar-card${active?" active":""}">
+          <div class="hangar-head"><b>${s.name}</b><small>${s.role}</small></div>
+          <p>${s.desc}</p>
+          <div class="hangar-stats">
+            ${sBar(`CAP ${s.hold}`,s.bars.cap,"cap")}
+            ${sBar(`SPD`,s.bars.spd,"spd")}
+            ${sBar(`ATK`,s.bars.atk,"atk")}
+            ${sBar(`DEF`,s.bars.def,"def")}
+            ${sBar(`FUEL ${s.fuelLabel}`,s.bars.fuel,"fuel")}
+          </div>
+          ${active?`<span class="planet-badge">ACTIVE</span>`:`<button type="button" data-select-ship="${s.id}" ${near&&!tooFull?"":"disabled"} title="${tooFull?`Cargo hold uses ${slotsUsed(state.cargo)} slots (max ${s.hold})`:`Deploy ${s.name}`}">${tooFull?`MAX ${s.hold} SLOTS`:"DEPLOY"}</button>`}
+        </div>`;
+      }).join("")}</div>`;
     if(shipSys.crashed)h+=`<p class="sub warn-note">Repair the hull to ${SHIP_SYS.flyHull}% to restore flight. Salvage Hull Plating from wrecks, stations and cargo pods.</p>`;
     h+=`<div class="modal-row"><div>Load Fuel Cell<small>+${SHIP_SYS.refuel}% fuel · ${inv["Fuel Cell"]||0} carried</small></div><div class="row-actions"><button data-ship="fuel" ${dis(inv["Fuel Cell"]>0&&shipSys.fuel<99.5)}>LOAD 1</button><button data-ship="fuelall" ${dis(inv["Fuel Cell"]>0&&shipSys.fuel<99.5)}>LOAD ALL</button></div></div>
       <div class="modal-row"><div>Repair Kit<small>+${SHIP_SYS.repairKit}% hull · ${inv["Repair Kit"]||0} carried</small></div><button data-ship="kit" ${dis(inv["Repair Kit"]>0&&shipSys.hull<99.5)}>REPAIR</button></div>
       <div class="modal-row"><div>Field Patch<small>+${SHIP_SYS.patch}% hull · 2 Hull Plating + 3 Ferrite Dust (${inv["Hull Plating"]||0} / ${inv["Ferrite Dust"]||0})</small></div><button data-ship="patch" ${dis(inv["Hull Plating"]>=2&&inv["Ferrite Dust"]>=3&&shipSys.hull<99.5)}>PATCH</button></div>
-      <div class="modal-row"><div>Scanner Dock<small>${scanner.docked?"Docked — charging":"Undocked"} · battery ${Math.round(scanner.battery)}% · only charges docked inside the Ranger</small></div><button data-ship="dock" ${state.flying?"":"disabled"}>${scanner.docked?"UNDOCK":"DOCK"}</button></div>
+      <div class="modal-row"><div>Scanner Dock<small>${scanner.docked?"Docked — charging":"Undocked"} · battery ${Math.round(scanner.battery)}% · only charges docked inside the ship</small></div><button data-ship="dock" ${state.flying?"":"disabled"}>${scanner.docked?"UNDOCK":"DOCK"}</button></div>
       <p class="sub">Fuel: thrust, boost, lift and the pulse drive burn it (pulse needs ${SHIP_SYS.pulseMin}%, a map warp costs ${SHIP_SYS.warpCost}%). Fuel depots exist only on LYSARA-4; cargo pods, wrecks and stations also carry cells.</p>`;
     return h;
   }
@@ -5688,6 +6369,7 @@
     modal.querySelectorAll("[data-take]").forEach(b=>b.onclick=()=>{takeLoot(Number(b.dataset.take));openPanel("loot");});
     const ta=$("takeAll");if(ta)ta.onclick=()=>{takeAllLoot();openPanel("loot");};
     modal.querySelectorAll("[data-ship]").forEach(b=>b.onclick=()=>{shipAction(b.dataset.ship);openPanel("ship");});
+    modal.querySelectorAll("[data-select-ship]").forEach(b=>b.onclick=()=>{if(selectShip(b.dataset.selectShip))openPanel("ship");});
   }
 
   /* ---------- POIs per frame: beacons, station spin/visibility, restock, guards, docking ---------- */
@@ -6219,7 +6901,7 @@
   // Returns {got, toHold, left}. `left` is what did not fit anywhere (caller decides what happens to it).
   function giveItem(name,qty,{quiet=false,hold=atShip()}={}){
     const got=addTo(state.inventory,SUIT_SLOTS,name,qty);
-    const toHold=got<qty&&hold?addTo(state.cargo,HOLD_SLOTS,name,qty-got):0;
+    const toHold=got<qty&&hold?addTo(state.cargo,shipHoldSlots(),name,qty-got):0;
     const left=qty-got-toHold;
     if(!quiet){
       if(got+toHold>0)toast(`+${got+toHold} ${name.toUpperCase()}${toHold?` (${toHold} TO RANGER HOLD)`:""} · ${state.inventory[name]||0} CARRIED`);
@@ -6244,7 +6926,7 @@
   }
   function moveStack(name,toHold,qty=Infinity){
     if(!atShip()){toast("THE RANGER HOLD IS ONLY REACHABLE AT THE SHIP");return 0;}
-    const from=toHold?state.inventory:state.cargo,to=toHold?state.cargo:state.inventory,cap=toHold?HOLD_SLOTS:SUIT_SLOTS;
+    const from=toHold?state.inventory:state.cargo,to=toHold?state.cargo:state.inventory,cap=toHold?shipHoldSlots():SUIT_SLOTS;
     const n=addTo(to,cap,name,Math.min(qty,from[name]||0));
     from[name]-=n;
     if(n===0)toast(toHold?"RANGER HOLD FULL":"EXOSUIT STORAGE FULL");
@@ -6293,7 +6975,7 @@
   function inventoryPanelHTML(){
     const near=atShip();
     if(!near&&invUI.view==="hold")invUI.view="suit";
-    const hold=invUI.view==="hold",store=hold?state.cargo:state.inventory,cap=hold?HOLD_SLOTS:SUIT_SLOTS,used=slotsUsed(store);
+    const hold=invUI.view==="hold",store=hold?state.cargo:state.inventory,cap=hold?shipHoldSlots():SUIT_SLOTS,used=slotsUsed(store);
     if(invUI.sel&&!((state.inventory[invUI.sel]||0)+(state.cargo[invUI.sel]||0)))invUI.sel=null;
     const pct=Math.round(used/cap*100);
     const tabs=["all",...CAT_ORDER].map(t=>`<button data-inv-tab="${t}" class="${invUI.tab===t?"active":""}">${t==="all"?"ALL":ITEM_CATS[t].label}</button>`).join("");
@@ -6302,7 +6984,7 @@
       <div class="inv-cap ${pct>=100?"crit":pct>=80?"warn":""}"><i style="width:${Math.min(100,pct)}%"></i></div>
       <div class="inv-views">
         <button data-inv-view="suit" class="${hold?"":"active"}">EXOSUIT · ${slotsUsed(state.inventory)}/${SUIT_SLOTS}</button>
-        <button data-inv-view="hold" class="${hold?"active":""}" ${near?"":"disabled"} title="${near?"":"Return to the Ranger to open its hold"}">RANGER HOLD · ${slotsUsed(state.cargo)}/${HOLD_SLOTS}${near?"":" · AT SHIP"}</button>
+        <button data-inv-view="hold" class="${hold?"active":""}" ${near?"":"disabled"} title="${near?"":"Return to the ship to open its hold"}">CARGO HOLD · ${slotsUsed(state.cargo)}/${shipHoldSlots()}${near?"":" · AT SHIP"}</button>
         ${hold?`<button data-inv-act="storeres" class="inv-bulk">STORE ALL RESOURCES</button>`:""}
       </div>
       <div class="inv-tabs">${tabs}</div>

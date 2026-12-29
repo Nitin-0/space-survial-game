@@ -55,6 +55,28 @@
 .hyperjump-btn{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:118px;padding:7px 10px!important;border-color:rgba(217,174,104,.75)!important;background:rgba(217,174,104,.16)!important;color:#f3dca6!important;letter-spacing:1.1px}
 .hyperjump-btn:hover:not(:disabled){background:rgba(217,174,104,.28)!important;border-color:#e9c77f!important;color:#fff!important}
 .hyperjump-btn small{font-size:6.5px;letter-spacing:.5px;color:rgba(243,220,166,.78);white-space:nowrap}
+/* ---- Hangar ship selector (K → SHIP) ---- */
+.hangar-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-bottom:12px}
+@media(max-width:540px){.hangar-grid{grid-template-columns:1fr}}
+.hangar-card{display:flex;flex-direction:column;gap:6px;padding:9px 10px;border:1px solid #243B38;background:rgba(5,9,11,.72);font-family:'IBM Plex Mono',monospace}
+.hangar-card.active{border-color:#8CCFC0;background:rgba(140,207,192,.08);box-shadow:0 0 14px rgba(140,207,192,.12)}
+.hangar-head{display:flex;flex-direction:column;gap:1px}
+.hangar-head b{font-size:9.5px;letter-spacing:1px;color:#D6E0DC}
+.hangar-head small{font-size:7px;letter-spacing:.9px;color:#8CCFC0}
+.hangar-card p{margin:0;font-size:7.5px;line-height:1.35;color:#788A85}
+.hangar-stats{display:flex;flex-direction:column;gap:3px;margin:2px 0 4px}
+.hangar-bar{display:grid;grid-template-columns:62px 1fr;align-items:center;gap:6px;font-size:6.8px;letter-spacing:.6px;color:#9eb5ae}
+.hangar-bar>div{height:3px;background:rgba(36,59,56,.8);overflow:hidden}
+.hangar-bar i{display:block;height:100%;background:#8CCFC0}
+.hangar-bar i.cap{background:#8CCFC0}
+.hangar-bar i.spd{background:#7fe3ff}
+.hangar-bar i.atk{background:#D9AE68}
+.hangar-bar i.def{background:#8fe39a}
+.hangar-bar i.fuel{background:#D87568}
+.hangar-card button{margin-top:auto;padding:5px 8px;border:1px solid #243B38;background:rgba(140,207,192,.14);color:#D6E0DC;font:8px 'IBM Plex Mono';letter-spacing:1px;cursor:pointer}
+.hangar-card button:hover:not(:disabled){border-color:#8CCFC0;background:rgba(140,207,192,.26);color:#fff}
+.hangar-card button:disabled{opacity:.42;cursor:not-allowed}
+.hangar-card .planet-badge{margin-top:auto;text-align:center}
 .map-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;font-size:8px;color:#9eb5ae;letter-spacing:.7px}
 .map-legend span{display:inline-flex;align-items:center;gap:5px}
 .map-legend i{display:inline-block;width:7px;height:7px;border-radius:50%}
