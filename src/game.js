@@ -46,7 +46,7 @@
   ];
   const systemById = (id) => STAR_SYSTEMS.find(s => s.id === id) || STAR_SYSTEMS[0];
   const systemDistanceLY = (a, b) => (systemById(a).ly || {})[b] ?? 0;
-  const HYPERJUMP_FUEL = 40;
+  const HYPERJUMP_FUEL = 25;
   const HYPERJUMP_CORES = 1;
   const PLANETS = [
     {
@@ -1212,7 +1212,7 @@
     if(state.flying&&shipRoot&&(shipPhys.camMode===1||shipPhys.camMode===2))camera.rotation.z=shipRoot.rotation.z;
     aimOrigin.copyFrom(camPos);
     target.subtractToRef(camPos,aimDir);aimDir.normalize();
-    camera.fov=BABYLON.Scalar.Lerp(camera.fov,targetFov,dt>0?Math.min(1,dt*(weaponState.aimT>0?14:6)):1);
+    camera.fov=BABYLON.Scalar.Lerp(camera.fov,targetFov*cruiseFovMul(),dt>0?Math.min(1,dt*(weaponState.aimT>0?14:6)):1);
     updateFPWeaponView(dt);
   }
   function setPlayerBodyVisible(vis){
@@ -1264,6 +1264,7 @@
   let captureClickPending=false; // true during a first LMB click that only captures the pointer
   function syncMouseButtons(buttons){
     if(state.paused||panelOpen())return;
+    if(gear.binoOn&&!state.flying){weaponState.mouseTrigger=false;weaponState.aimHeld=false;return;} // binoculars: LMB/RMB = GPS/marker
     weaponState.mouseTrigger=(buttons&1)!==0;
     weaponState.aimHeld=(buttons&2)!==0;
   }
@@ -1525,6 +1526,7 @@
   }
   function updateFlightBeacons(dt){
     if(warpCooldown>0)warpCooldown=Math.max(0,warpCooldown-dt);
+    if(travelBusy()){skyPlanets.forEach(sp=>{if(sp.beacon)sp.beacon.style.display="none";});lockedPlanetTarget=null;return;}
     const show=state.flying&&!state.paused&&shipRoot;
     if(!show){
       skyPlanets.forEach(sp=>{if(sp.beacon)sp.beacon.style.display="none";if(sp.haloMat)sp.haloMat.alpha=0.14;});
@@ -2307,7 +2309,7 @@
     }
     spawnTimer=14; // grace period after arriving
     shipPhys.pulseTarget=null;
-    if(gpsPlanetIndex===index||(gpsPlanetIndex!==null&&PLANETS[gpsPlanetIndex]?.systemId!==p.systemId))gpsPlanetIndex=null;
+    if(gpsPlanetIndex===index)gpsPlanetIndex=null; // reached it (a target in another star system stays set)
     clearWaypoint(true);
     if(landingPad)landingPad.setEnabled(false);
     if(dustRing)dustRing.setEnabled(false);
@@ -2623,6 +2625,20 @@
   }
 
   const keys={};
+  function closePanel(){$("panelWrap").classList.add("hidden");openPanelType=null;openMapCanvasRef=null;openSystemCanvasRef=null;openGalaxyCanvasRef=null;}
+  // Esc closes whatever is on top, one layer per press: touch menu → settings (back to pause) → any panel.
+  // Runs in the capture phase, ahead of every other keydown handler; binoculars and pause/resume keep their own Esc below.
+  window.addEventListener("keydown",e=>{
+    if(e.code!=="Escape"||e.repeat||state.dead)return;
+    const sheet=$("tSheet"),sb=$("settingsBox");let closed=true;
+    if(sheet&&!sheet.classList.contains("hidden"))sheet.classList.add("hidden");
+    else if(state.paused&&sb&&!sb.classList.contains("hidden"))showPauseMain();
+    else if(!$("panelWrap").classList.contains("hidden"))closePanel();
+    else closed=false;
+    if(!closed)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(document.activeElement&&document.activeElement!==document.body)document.activeElement.blur?.();
+  },true);
   window.addEventListener("keydown",e=>{
     if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;
     keys[e.code]=true;
@@ -2633,6 +2649,7 @@
       if(e.code==="KeyB"||e.code==="Escape"){toggleBinoculars(false);return;}
       if(e.code==="KeyN"){toggleBinoMode(1);return;} // Night Vision
       if(e.code==="KeyH"){toggleBinoMode(2);return;} // Thermal Vision
+      if(e.code==="KeyE"){binoScan();return;} // remote specimen scan
     }
     if(e.code==="KeyL"&&!state.flying){toggleTorch();return;}
     if(e.code==="KeyP"){if(state.flying)toggleHeadlights();else toggleTorch();return;}
@@ -2970,7 +2987,9 @@
     const slopeAngle=Math.acos(Math.max(-1,Math.min(1,nNow.y)));
     let alt=Math.max(0,shipRoot.position.y-gNow);
 
-    if(shipPhys.pulseTarget){
+    if(cruise.active||jump.phase==="tunnel"){
+      cruiseShipStep(dt); // interstellar cruise / hyperspace: steer only, the cruise layer moves past the hull
+    }else if(shipPhys.pulseTarget){
       // Long-distance Pulse Drive Autopilot soaring toward a distant planet star!
       const sp=shipPhys.pulseTarget.sp;
       const dest=sp.mesh.getAbsolutePosition();
@@ -3163,7 +3182,7 @@
     const hdg=(((yaw*180/Math.PI)%360)+360)%360;
     const vsSign=vSpeed>=0?"+":"";
     const gearLabel=shipPhys.autoLanding?"AUTOLAND":shipPhys.autoDescent?"DESCENT":shipPhys.gearDeploy>0.85?"GEAR":shipPhys.gearDeploy>0.1?"DEPLOY":"UP";
-    $("flightSpeed").textContent=`${Math.round(spd*14)} KM/H`;
+    $("flightSpeed").textContent=`${Math.round((cruise.active?cruise.u:spd)*14)} KM/H`;
     $("flightAltitude").textContent=`ALT ${alt.toFixed(0)} M`;
     if($("flightVS"))$("flightVS").textContent=`${vsSign}${vSpeed.toFixed(1)} M/S`;
     if($("flightHeading"))$("flightHeading").textContent=`HDG ${String(Math.round(hdg)).padStart(3,"0")}°`;
@@ -3258,8 +3277,8 @@
     $("scannerHint").textContent=t?`${t.metadata?.name||"Unknown"} detected. Press E to analyse.`:"Aim at a nearby lifeform or mineral and press E to analyse.";
     $("scannerState").textContent=t?"TARGET LOCK":"STANDBY";
   }
-  function scanTarget(){
-    const t=state.target;if(!t){toast("NO VALID TARGET IN RANGE");return;}
+  function scanTarget(remote){
+    const t=remote||state.target;if(!t){toast("NO VALID TARGET IN RANGE");return;}
     if(state.scanned.has(t.uniqueId)){toast("SPECIMEN ALREADY CATALOGUED");return;}
     const data=t.metadata||{kind:"unknown",name:"Unknown"};
     state.scanned.add(t.uniqueId);
@@ -3348,6 +3367,8 @@
     updatePlasmaBolts(dt);
     updateWaypointFX(dt);
     updateSpaceTransition(dt);
+    updateCruiseLate();
+    binoAfterSky();
     updateGPSBar();
     drawMinimap();
     if(!$("panelWrap").classList.contains("hidden")){
@@ -3554,6 +3575,7 @@
   }
   function getActiveGPSTarget(){
     if(waypoint)return {label:waypoint.label||`WAYPOINT`,x:waypoint.x,z:waypoint.z,isPlanet:false,color:"#6ef2ff"};
+    const ig=interstellarGPS();if(ig)return ig;
     if(gpsPlanetIndex!==null&&gpsPlanetIndex!==state.planetIndex){
       const sp=skyPlanets.find(x=>x.planetIndex===gpsPlanetIndex);
       if(sp){const p=sp.mesh.getAbsolutePosition();return {label:sp.planet.name,x:p.x,z:p.z,y:p.y,isPlanet:true,sp,color:sp.planet.starColor||"#6ef2ff"};}
@@ -3582,7 +3604,7 @@
     const hdg=(((yaw*180/Math.PI)%360)+360)%360;
     if($("gpsArrow"))$("gpsArrow").textContent=arrow;
     if($("gpsTarget")){$("gpsTarget").textContent=tgt.label;$("gpsTarget").style.color=tgt.color;}
-    if($("gpsDist"))$("gpsDist").textContent=dist>=1000?`${(dist/100).toFixed(1)} KM`:`${Math.round(dist)} M`;
+    if($("gpsDist"))$("gpsDist").textContent=tgt.interstellar?`${tgt.ly} LY`:dist>=1000?`${(dist/100).toFixed(1)} KM`:`${Math.round(dist)} M`;
     if($("gpsHeading"))$("gpsHeading").textContent=`HDG ${String(Math.round(hdg)).padStart(3,"0")}°`;
   }
   function drawMinimap(){
@@ -3799,6 +3821,12 @@
         ctx.strokeStyle="#d9ae68";ctx.lineWidth=1.8;
         ctx.beginPath();ctx.arc(sx,sy,16+Math.sin(time*5)*1.4,0,Math.PI*2);ctx.stroke();
       }
+      if(!isHere&&gpsPlanetIndex!==null&&PLANETS[gpsPlanetIndex]?.systemId===sys.id){ // interstellar GPS target
+        ctx.save();ctx.strokeStyle="#6ef2ff";ctx.lineWidth=1.6;ctx.setLineDash([3,3]);
+        ctx.beginPath();ctx.arc(sx,sy,24+Math.sin(time*4)*1.5,0,Math.PI*2);ctx.stroke();ctx.restore();
+        ctx.fillStyle="#6ef2ff";ctx.font="600 8px 'IBM Plex Mono'";ctx.textAlign="center";
+        ctx.fillText(`◎ GPS · ${PLANETS[gpsPlanetIndex].name}`,sx,sy+46);
+      }
       ctx.fillStyle="#e6f2ee";ctx.font="700 10px 'IBM Plex Mono'";ctx.textAlign="center";
       ctx.fillText(`${sys.name} · ${sys.sector}`,sx,sy-21);
       const subTxt=isHere?"CURRENT SYSTEM":`${systemDistanceLY(state.systemId,sys.id)} LY · ${sys.starType}`;
@@ -3849,7 +3877,7 @@
     if(tgt){
       const pos=shipRoot.position;
       const d=tgt.isPlanet?Math.hypot(tgt.x-pos.x,(tgt.y||0)-pos.y,tgt.z-pos.z):Math.hypot(tgt.x-pos.x,tgt.z-pos.z);
-      ckText("cpTarget",tgt.label);ckText("cpDist",d>=1000?`${(d/100).toFixed(1)} KM`:`${Math.round(d)} M`);
+      ckText("cpTarget",tgt.label);ckText("cpDist",tgt.interstellar?`${tgt.ly} LY`:d>=1000?`${(d/100).toFixed(1)} KM`:`${Math.round(d)} M`);
     }else{ckText("cpTarget","—");ckText("cpDist","");}
     ckText("ckPlanet",regionShown?`${currentPlanet.name} · ${regionShown}`:currentPlanet.name);
     const chip=(id,on,cls="")=>{const el=$(id);if(el)el.className=`ck-chip${on?" on":""}${on&&cls?" "+cls:""}`;};
@@ -4131,13 +4159,13 @@
         html+=surfaceMapHTML();
       }else if(activeMapTab==="galaxy"){
         html+=`<canvas id="galaxyMapCanvas" class="system-map-canvas galaxy-map-canvas" width="520" height="215"></canvas>
-        <p class="sub" style="margin-top:0">Interstellar jump drive requires <b>${HYPERJUMP_FUEL}% Fuel</b> + <b>${HYPERJUMP_CORES} Quantum Core</b>. Available: <b>${Math.round(shipSys.fuel)}% Fuel</b> · <b>${coresAvail} Quantum Core${coresAvail===1?"":"s"}</b>.</p>`;
+        <p class="sub" style="margin-top:0">${travelReadyLine()}<br><b>GPS</b>: tap any world to lock GPS on it, even in another system. <b>FLY THERE</b>: cruise the Ranger yourself (~0.2% fuel per LY). <b>HYPERJUMP</b>: instant, needs <b>${HYPERJUMP_FUEL}% Fuel</b> + <b>${HYPERJUMP_CORES} Quantum Core</b>. Available: <b>${Math.round(shipSys.fuel)}% Fuel</b> · <b>${coresAvail} Quantum Core${coresAvail===1?"":"s"}</b>.</p>`;
         STAR_SYSTEMS.forEach(sys=>{
           const isHere=sys.id===state.systemId;
           const ly=systemDistanceLY(state.systemId,sys.id);
           const worlds=PLANETS.filter(p=>p.systemId===sys.id);
           const canJump=!isHere&&!shipSys.crashed&&shipSys.fuel>=HYPERJUMP_FUEL&&coresAvail>=HYPERJUMP_CORES;
-          html+=`<div class="modal-row planet-row galaxy-row${sys.id===selectedGalaxySysId&&!isHere?" selected":""}"><div class="planet-row-info"><div class="star-thumb" style="background:radial-gradient(circle at 35% 35%,${sys.mapGrad[0]},${sys.mapGrad[1]} 55%,rgba(0,0,0,0.9));box-shadow:0 0 14px ${sys.uiColor}88"></div><div>${sys.name} · ${sys.sector}${state.visitedSystems.has(sys.id)?` <span style="color:var(--mint);font-size:8px">• VISITED</span>`:""}<small>${sys.starType}${isHere?" • CURRENT SYSTEM":` • ${ly} LY AWAY`}</small><small>${sys.desc}</small><div class="sys-worlds">${worlds.map(w=>`<span class="sys-pill"><i style="background:${w.starColor||w.ground}"></i>${w.name}</span>`).join("")}</div></div></div>${isHere?`<span class="planet-badge">CURRENT</span>`:`<div class="planet-btns"><button class="hyperjump-btn" data-jump="${sys.id}" ${canJump?"":"disabled"} title="Costs ${HYPERJUMP_FUEL}% fuel + ${HYPERJUMP_CORES} Quantum Core">HYPERJUMP<small>${HYPERJUMP_FUEL}% FUEL + ${HYPERJUMP_CORES} CORE</small></button></div>`}</div>`;
+          html+=`<div class="modal-row planet-row galaxy-row${sys.id===selectedGalaxySysId&&!isHere?" selected":""}"><div class="planet-row-info"><div class="star-thumb" style="background:radial-gradient(circle at 35% 35%,${sys.mapGrad[0]},${sys.mapGrad[1]} 55%,rgba(0,0,0,0.9));box-shadow:0 0 14px ${sys.uiColor}88"></div><div>${sys.name} · ${sys.sector}${state.visitedSystems.has(sys.id)?` <span style="color:var(--mint);font-size:8px">• VISITED</span>`:""}<small>${sys.starType}${isHere?" • CURRENT SYSTEM":` • ${ly} LY AWAY`}</small><small>${sys.desc}</small><div class="sys-worlds">${worlds.map(w=>{const wi=PLANETS.indexOf(w),here=wi===state.planetIndex,on=wi===gpsPlanetIndex;return `<button type="button" class="sys-pill${on?" gps":""}${here?" here":""}" data-igps="${wi}" ${here?"disabled":""} title="${here?"You are here":`Set GPS to ${w.name}`}"><i style="background:${w.starColor||w.ground}"></i>${w.name}${on?" ◎ GPS":here?" · HERE":""}</button>`;}).join("")}</div></div></div>${isHere?`<span class="planet-badge">CURRENT</span>`:`<div class="planet-btns"><button class="cruise-btn" data-cruise="${sys.id}" ${shipSys.crashed?"disabled":""} title="Fly the Ranger there yourself">FLY THERE<small>~${cruiseMins(ly).toFixed(1)} MIN · ~${cruiseFuel(ly)}% FUEL</small></button><button class="hyperjump-btn" data-jump="${sys.id}" ${canJump?"":"disabled"} title="Costs ${HYPERJUMP_FUEL}% fuel + ${HYPERJUMP_CORES} Quantum Core">HYPERJUMP<small>${HYPERJUMP_FUEL}% FUEL + ${HYPERJUMP_CORES} CORE</small></button></div>`}</div>`;
         });
       }else{
         html+=`<canvas id="systemMapCanvas" class="system-map-canvas" width="520" height="190"></canvas>
@@ -4154,7 +4182,7 @@
     modal.innerHTML=html;
     bindExpeditionPanel(modal);
     if(type==="inventory")bindInventoryPanel(modal);
-    $("closeModal").onclick=()=>{wrap.classList.add("hidden");openMapCanvasRef=null;openSystemCanvasRef=null;openGalaxyCanvasRef=null;};
+    $("closeModal").onclick=closePanel;
     const tabS=$("tabSurface");if(tabS)tabS.onclick=()=>openPanel("map","surface");
     const tabSys=$("tabSystem");if(tabSys)tabSys.onclick=()=>openPanel("map","system");
     const tabGal=$("tabGalaxy");if(tabGal)tabGal.onclick=()=>openPanel("map","galaxy");
@@ -4191,6 +4219,15 @@
         if(hit){selectedGalaxySysId=hit.id;openPanel("map","galaxy");}
       };
     }
+    modal.querySelectorAll("[data-igps]").forEach(btn=>btn.onclick=()=>{
+      const idx=Number(btn.dataset.igps),p=PLANETS[idx];if(!p||idx===state.planetIndex)return;
+      if(gpsPlanetIndex===idx){gpsPlanetIndex=null;toast("GPS CLEARED");openPanel("map","galaxy");return;}
+      gpsPlanetIndex=idx;clearWaypoint(true);selectedGalaxySysId=p.systemId;
+      if(p.systemId===state.systemId)toast(`GPS LOCKED ON ${p.name} — LOOK FOR ITS STAR OR PRESS [H] IN FLIGHT`);
+      else toast(`INTERSTELLAR GPS — ${p.name} · ${systemById(p.systemId).name} (${systemDistanceLY(state.systemId,p.systemId)} LY) · FOLLOW ◎ FROM DEEP SPACE`);
+      openPanel("map","galaxy");
+    });
+    modal.querySelectorAll("[data-cruise]").forEach(btn=>btn.onclick=()=>{if(startCruise(btn.dataset.cruise))closePanel();});
     modal.querySelectorAll("[data-jump]").forEach(btn=>btn.onclick=()=>{
       const sid=btn.dataset.jump;
       if(hyperjumpToSystem(sid)){wrap.classList.add("hidden");openSystemCanvasRef=null;openGalaxyCanvasRef=null;}
@@ -5079,7 +5116,7 @@
          whose battery only recharges in the Ranger's dock (N docks / undocks while aboard)
      Tuning: SHIP_SYS, SCANNER, LOOT_TABLES, RAIDERS, SENTINEL and PLANETS[].monsters.
      ====================================================================== */
-  const SHIP_SYS={fuelIdle:0.08,fuelThrust:0.3,fuelBoost:0.8,fuelLift:0.25,fuelPulse:1.6,pulseMin:10,warpCost:25,
+  const SHIP_SYS={fuelIdle:0.04,fuelThrust:0.15,fuelBoost:0.4,fuelLift:0.12,fuelPulse:0.8,pulseMin:6,warpCost:12,
     flyHull:35,shieldRegen:7,shieldDelay:4,refuel:25,repairKit:40,patch:18,impactSafe:10,impactK:3.2};
   const shipSys={hull:100,fuel:80,crashed:false,crashing:false,spin:0,lastHit:-99,lastImpact:-99,smoke:null,smokeEmitter:null};
   const SCANNER={drainFoot:0.42,drainShip:0.3,charge:3.2,rangeFoot:900,rangeShip:2600,identify:0.55,fov:1.25};
@@ -5249,24 +5286,7 @@
     if(fromHold>0){state.cargo[name]-=fromHold;need-=fromHold;}
     return need===0;
   }
-  function hyperjumpToSystem(sysId){
-    if(sysId===state.systemId)return false;
-    if(shipSys.crashed){toast("RANGER DISABLED — REPAIR THE HULL BEFORE HYPERJUMP");return false;}
-    if(shipSys.fuel<HYPERJUMP_FUEL){toast(`HYPERJUMP NEEDS ${HYPERJUMP_FUEL}% FUEL — TANKS AT ${Math.round(shipSys.fuel)}%`);return false;}
-    if(totalItem("Quantum Core")<HYPERJUMP_CORES){toast(`HYPERJUMP NEEDS ${HYPERJUMP_CORES} QUANTUM CORE — SALVAGE OR CRAFT [C]`);return false;}
-    const targetIdx=PLANETS.findIndex(p=>p.systemId===sysId);
-    if(targetIdx<0)return false;
-    const ly=systemDistanceLY(state.systemId,sysId);
-    const sys=systemById(sysId);
-    consumeItem("Quantum Core",HYPERJUMP_CORES);
-    shipSys.fuel-=HYPERJUMP_FUEL;
-    shipPhys.pulseTarget=null;
-    const flash=$("warpFlash");
-    if(flash){flash.classList.add("active");setTimeout(()=>flash.classList.remove("active"),650);}
-    loadPlanet(targetIdx,false,true);
-    toast(`HYPERJUMP COMPLETE — ${sys.name} SYSTEM (${ly} LY)`);
-    return true;
-  }
+  function hyperjumpToSystem(sysId){return requestHyperjump(sysId);} // deep space only: charge-up → hyperspace tunnel (INTERSTELLAR TRAVEL)
   function tryMapWarp(idx){
     if(shipSys.crashed){toast("RANGER DISABLED — REPAIR THE HULL BEFORE WARPING");return;}
     if(PLANETS[idx]?.systemId!==state.systemId){hyperjumpToSystem(PLANETS[idx].systemId);return;}
@@ -5673,7 +5693,7 @@
   /* ---------- POIs per frame: beacons, station spin/visibility, restock, guards, docking ---------- */
   function updatePOIs(dt){
     const pos=activePos(),alt=state.flying?shipAlt():0;
-    const showStations=state.flying&&alt>70;
+    const showStations=state.flying&&alt>70&&!(cruise.active&&cruise.hiddenDone); // left behind on an interstellar cruise
     for(const poi of pois){
       if(poi.beacon&&!isLooted(poi)&&poi.kind!=="station")poi.beacon.setEnabled(Math.sin(time*4+poi.seed%7)>-0.2);
       if(poi.kind==="station"){
@@ -5908,7 +5928,7 @@
   }
   function pickRaider(){return Math.random()<RAIDERS[0].weight?RAIDERS[0]:RAIDERS[1];}
   function updateSpaceThreats(dt){
-    if(!state.flying||shipSys.crashing||!shipRoot)return;
+    if(!state.flying||shipSys.crashing||!shipRoot||travelBusy())return; // cruise has its own scripted ambushes
     const alt=shipAlt();if(alt<150)return;
     const sp=shipRoot.position;
     for(const poi of pois){ // stations are defended the first time you close in
@@ -6095,6 +6115,7 @@
     updateCartography(dt);
     updateEnvironment(dt);
     updateTouch(dt);
+    updateTravel(dt);
   }
   window.addEventListener("keydown",e=>{
     if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;
@@ -7630,32 +7651,8 @@
     const GD=th?"rgba(182,202,176,0.44)":nv?"rgba(128,176,108,0.50)":"rgba(122,166,102,0.46)";
     const WARN="#d87568";
 
-    // Thermal Vision: live white-hot / amber-hot heat-signature boxes & °C tags on warm objects
-    if(th&&camera){
-      const view=camera.getViewMatrix(true),vp=view.multiply(camera.getProjectionMatrix(true)),port=new BABYLON.Viewport(0,0,W,H);
-      const proj=p=>{const v=V3.TransformCoordinates(p,view);if(v.z<1)return null;const q=V3.Project(p,BABYLON.Matrix.IdentityReadOnly,vp,port);return (q.x>W*0.08&&q.x<W*0.92&&q.y>H*0.08&&q.y<H*0.92)?{x:q.x,y:q.y,z:v.z}:null;};
-      const drawHeat=(pos,temp,label,rad=1.5)=>{
-        const q=proj(pos);if(!q)return;
-        const hot=temp>=200?"#fff2b2":temp>=50?"#e6aa64":"#ddecd6";
-        const sz=clamp((rad*H*0.65)/Math.max(q.z,4),12,56);
-        ctx.save();
-        const rg=ctx.createRadialGradient(q.x,q.y,1,q.x,q.y,sz*0.85);
-        rg.addColorStop(0,temp>=200?"rgba(255,245,190,0.80)":temp>=50?"rgba(235,165,86,0.52)":"rgba(230,244,220,0.55)");
-        rg.addColorStop(1,"rgba(255,255,255,0)");
-        ctx.fillStyle=rg;ctx.beginPath();ctx.arc(q.x,q.y,sz*0.85,0,Math.PI*2);ctx.fill();
-        ctx.strokeStyle=hot;ctx.lineWidth=1;
-        ctx.strokeRect(q.x-sz*0.42,q.y-sz*0.42,sz*0.84,sz*0.84);
-        ctx.font="500 9px 'IBM Plex Mono',monospace";ctx.fillStyle=hot;ctx.textAlign="center";
-        ctx.fillText(`${temp}°C${label?` ${label}`:""}`,q.x,q.y-sz*0.42-5);
-        ctx.restore();
-      };
-      monsters.forEach(m=>{if(!m.dead&&m.root&&!m.root.isDisposed?.())drawHeat(monsterCenter(m),m.cfg.kind==="raider"?68:39,m.cfg.kind==="raider"?"SHIP":"BIO",m.radius*1.4);});
-      fauna.forEach(f=>{if(!f.isDisposed?.())drawHeat(f.position.add(new V3(0,0.8,0)),36,"FAUNA",1.0);});
-      if(shipRoot)drawHeat(shipRoot.position.add(new V3(0,1.2,0)),62,"RANGER",3.5);
-      pois.forEach(poi=>{
-        if(poi.kind==="wreck"||poi.kind==="cargo")drawHeat(poi.pos.add(new V3(0,1.5,0)),185,"SITE",2.8);
-      });
-    }
+    // Thermal Vision: line-of-sight heat signatures, contrast against the planet's ambient temperature
+    if(th&&camera)drawThermalSignatures(ctx,W,H);
 
     ctx.strokeStyle=G;ctx.fillStyle=G;ctx.lineWidth=1.1;
     ctx.shadowColor="rgba(0,0,0,0.5)";ctx.shadowBlur=1.5;
@@ -7746,7 +7743,7 @@
     }
 
     // 5. Bottom-left: Minimal Scan Mode text
-    const modeLabel=th?"THERMAL":nv?"NIGHT VISION":"SCAN";
+    const modeLabel=th?"THERMAL":nv?"NIGHT VISION":"OPTICS";
     ctx.textAlign="left";ctx.font="500 10.5px 'IBM Plex Mono',monospace";ctx.fillStyle=G;
     ctx.fillText(`MODE : ${modeLabel}`,cx-Math.min(340,W*0.26),H*0.855);
 
@@ -7761,6 +7758,8 @@
     ctx.fillStyle=lowB?WARN:G;
     ctx.fillRect(ix+iw,iy+2.5,2,4);
     ctx.fillRect(ix+1.5,iy+1.5,(iw-3)*clamp(gear.binoBatt/100,0,1),ih-3);
+    ctx.shadowBlur=0;
+    drawBinoIntel(ctx,W,H,G,GD);
   }
   function updateTacticalGear(dt){
     ensureTacticalLights();
@@ -7811,6 +7810,8 @@
     }else if(gear.binoOn&&(state.flying||state.dead)){
       gear.binoOn=false;gear.binoMode=0;
     }
+    updateBinoIntel(dt);
+    updateBinoTouch();
     drawBinocularsHUD(dt);
   }
 
@@ -7981,6 +7982,867 @@
     engine.setHardwareScalingLevel(1/Math.min(window.devicePixelRatio||1,1.35)); // level = CSS px per render px
     if(!localStorage.getItem(ENV_KEY)){settings.shadows=false;}
     buildTouchUI();
+  }
+
+  /* ======================================================================
+     INTERSTELLAR TRAVEL — fly the Ranger between star systems
+       · CRUISE (M → GALAXY MAP → FLY THERE), from deep space (ALT 220 M+). You fly the whole trip:
+         keep the nose on the target star (✦ marker) — progress only counts while on course.
+         W / S throttle · Shift overdrive (×1.75 speed, ×1.8 fuel per LY) · X brake · H abort (emergency return).
+         42 LY ≈ 2 min at full throttle · fuel ≈ 0.2 % per LY.
+         The Ranger stays put and the cruise layer streams past it (stretched dust streaks, asteroid fields,
+         nebulae, derelicts to salvage, raider ambushes) while the home system shrinks away behind you and
+         the target star swells ahead until its worlds resolve; arrival drops you in orbit over its first world.
+       · HYPERJUMP: also only from deep space — 4 s charge-up (X / H cancel, leaving deep space aborts),
+         then a hyperspace tunnel; the new system loads mid-tunnel.
+     ====================================================================== */
+  const CRUISE={lyPerSec:0.35,overdrive:1.75,overFuel:1.8,fuelPerLY:0.2,speed:520,starDist:18000,chargeTime:4,tunnelTime:3.4,minAlt:220};
+  const cruise={active:false,sysId:null,ly:0,done:0,throttle:1,over:false,u:0,dir:null,root:null,star:null,halo:null,planets:[],
+    mats:[],texs:[],dust:null,dustEm:null,mark:null,nextMark:7,t:0,align:1,onCourse:1,fuelOut:false,offWarn:0,hidden:[],hiddenDone:false};
+  const jump={phase:null,t:0,sysId:null,meshes:[],mats:[],tex:null,loaded:false,msg:""};
+  const BLACK3=new BABYLON.Color3(0,0,0);
+  function travelBusy(){return cruise.active||!!jump.phase;}
+  // direction of another star in this system's sky (from the galaxy-map layout, tilted a little above the plane)
+  function courseDir(fromId,toId){
+    const a=systemById(fromId),b=systemById(toId);
+    return new V3(b.mapX-a.mapX,0.16,-(b.mapY-a.mapY)).normalize();
+  }
+  function inDeepSpace(){return state.flying&&!!shipRoot&&!shipSys.crashing&&!shipSys.crashed&&shipAlt()>=CRUISE.minAlt;}
+  function cruiseMins(ly){return ly/CRUISE.lyPerSec/60;}
+  function cruiseFuel(ly){return Math.ceil(ly*CRUISE.fuelPerLY);}
+  function cruiseFovMul(){
+    if(jump.phase==="tunnel")return 1.34;
+    if(jump.phase==="charge")return 1-0.07*Math.min(1,jump.t/CRUISE.chargeTime);
+    if(cruise.active)return 1+0.1*cruise.throttle*(cruise.over?1.6:1);
+    return 1;
+  }
+  function shipFwd(){
+    const p=shipRoot.rotation.x,y=shipRoot.rotation.y;
+    return new V3(Math.sin(y)*Math.cos(p),-Math.sin(p),Math.cos(y)*Math.cos(p)).normalize();
+  }
+  // closest distance from the ship (origin) to a point that moved from a to b this frame (no tunnelling at low FPS)
+  function sweptDist(a,b){
+    const ab=b.subtract(a),l2=ab.lengthSquared();
+    const t=l2>1e-6?clamp(-V3.Dot(a,ab)/l2,0,1):0;
+    return a.add(ab.scale(t)).length();
+  }
+  function travelFlash(ms=520){const f=$("warpFlash");if(!f)return;f.classList.add("active");setTimeout(()=>f.classList.remove("active"),ms);}
+
+  /* ---------- shared textures / materials (created once, never planet-owned) ---------- */
+  const travelTex={};
+  function dynTex(name,w,h,draw){
+    if(travelTex[name])return travelTex[name];
+    const t=new BABYLON.DynamicTexture("tt-"+name,{width:w,height:h},scene,true);
+    const c=t.getContext();c.clearRect(0,0,w,h);draw(c,w,h);t.update();t.hasAlpha=true;
+    return travelTex[name]=t;
+  }
+  const radial=(c,s,stops)=>{const g=c.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);stops.forEach(([o,col])=>g.addColorStop(o,col));c.fillStyle=g;c.fillRect(0,0,s,s);};
+  const dotTex=()=>dynTex("dot",64,64,(c,s)=>radial(c,s,[[0,"rgba(255,255,255,1)"],[0.35,"rgba(210,238,255,.6)"],[1,"rgba(0,0,0,0)"]]));
+  const glowTex=()=>dynTex("glow",256,256,(c,s)=>radial(c,s,[[0,"rgba(255,255,255,1)"],[0.12,"rgba(255,255,255,.85)"],[0.35,"rgba(255,255,255,.28)"],[1,"rgba(0,0,0,0)"]]));
+  const cloudTex=()=>dynTex("cloud",256,256,(c,s)=>{
+    for(let i=0;i<16;i++){
+      const x=s*(0.22+Math.random()*0.56),y=s*(0.22+Math.random()*0.56),r=s*(0.1+Math.random()*0.24);
+      const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,"rgba(255,255,255,.32)");g.addColorStop(1,"rgba(255,255,255,0)");
+      c.fillStyle=g;c.fillRect(0,0,s,s);
+    }
+  });
+  function glowMat(name,tex,color,alpha){
+    const m=new BABYLON.StandardMaterial(name,scene);
+    m.diffuseColor=BLACK3;m.specularColor=BLACK3;m.emissiveColor=color;
+    m.emissiveTexture=tex;m.opacityTexture=tex;m.disableLighting=true;m.fogEnabled=false;
+    m.alpha=alpha;m.alphaMode=BABYLON.Engine.ALPHA_ADD;m.backFaceCulling=false;
+    return m;
+  }
+  const travelMats={};
+  function sharedMat(name,make){return travelMats[name]&&!travelMats[name].isDisposed?.()?travelMats[name]:(travelMats[name]=make());}
+  const rockMat=()=>sharedMat("rock",()=>{const m=new BABYLON.StandardMaterial("cruise-rock",scene);m.diffuseColor=new BABYLON.Color3(0.38,0.35,0.33);m.emissiveColor=new BABYLON.Color3(0.07,0.07,0.08);m.specularColor=new BABYLON.Color3(0.05,0.05,0.05);m.fogEnabled=false;return m;});
+  const hulkMat=()=>sharedMat("hulk",()=>{const m=new BABYLON.StandardMaterial("cruise-hulk",scene);m.diffuseColor=new BABYLON.Color3(0.24,0.27,0.29);m.emissiveColor=new BABYLON.Color3(0.05,0.07,0.08);m.specularColor=new BABYLON.Color3(0.25,0.25,0.25);m.fogEnabled=false;return m;});
+  const beaconMat=()=>sharedMat("beacon",()=>{const m=new BABYLON.StandardMaterial("cruise-beacon",scene);m.emissiveColor=new BABYLON.Color3(1,0.25,0.15);m.disableLighting=true;m.fogEnabled=false;return m;});
+  const NEB_COLS=[[0.55,0.25,0.95],[0.18,0.75,0.8],[0.9,0.32,0.55],[0.35,0.45,1]];
+  const nebMat=i=>sharedMat("neb"+i,()=>{const m=glowMat("cruise-neb-"+i,cloudTex(),new BABYLON.Color3(...NEB_COLS[i]).scale(0.85),0.42);m.emissiveTexture=null;return m;});
+
+  /* ---------- HUD ---------- */
+  function travelHud(){
+    if($("cruiseHud"))return;
+    const shell=$("game-shell");
+    const d=document.createElement("div");
+    d.innerHTML=`<div class="cruise-hud" id="cruiseHud">
+        <div class="ch-top"><b id="chTitle">INTERSTELLAR CRUISE</b><span id="chDest"></span></div>
+        <div class="ch-bar"><i id="chFill"></i></div>
+        <div class="ch-row"><span id="chLy"></span><span id="chSpd"></span><span id="chEta"></span><span id="chThr"></span></div>
+        <div class="ch-hint" id="chHint"></div>
+      </div>
+      <div class="cruise-mark star" id="cruiseStarMark"><i></i><b></b></div>
+      <div class="cruise-mark evt" id="cruiseEvtMark"><i></i><b></b></div>
+      <div class="cruise-mark igps" id="igpsMark"><i></i><b></b></div>
+      <div class="jump-hud" id="jumpHud"><b>HYPERDRIVE CHARGING</b><div class="ch-bar"><i id="jumpFill"></i></div><small id="jumpTxt"></small></div>`;
+    while(d.firstChild)shell.appendChild(d.firstChild);
+  }
+  function placeMark(el,wp,label){
+    const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
+    const q=V3.Project(wp,BABYLON.Matrix.IdentityReadOnly,scene.getTransformMatrix(),new BABYLON.Viewport(0,0,w,h));
+    const camF=camera.getForwardRay(1).direction,behind=V3.Dot(wp.subtract(camera.position),camF)<0;
+    let x=q.x,y=q.y;if(behind){x=w-x;y=h-y;}
+    const m=46,off=behind||x<m||x>w-m||y<m||y>h-m;
+    if(off){
+      const cx=w/2,cy=h/2;let dx=x-cx,dy=y-cy;if(behind&&Math.abs(dx)+Math.abs(dy)<1)dy=1;
+      const k=Math.min((cx-m)/Math.max(Math.abs(dx),1e-3),(cy-m)/Math.max(Math.abs(dy),1e-3));x=cx+dx*k;y=cy+dy*k;
+    }
+    el.style.transform=`translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+    el.classList.toggle("edge",off);el.classList.add("on");
+    const b=el.querySelector("b");if(b.textContent!==label)b.textContent=label;
+  }
+  const fmtClock=s=>{s=Math.max(0,Math.round(s));return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;};
+  function updateCruiseHUD(sys,lyRate){
+    const hud=$("cruiseHud");hud.classList.add("active");
+    const p=cruise.done/cruise.ly;
+    $("chDest").textContent=`→ ${sys.name} · ${sys.starType}`;
+    $("chFill").style.width=`${(p*100).toFixed(1)}%`;
+    $("chLy").textContent=`${cruise.done.toFixed(1)} / ${cruise.ly} LY`;
+    $("chSpd").textContent=`${(lyRate*3600).toFixed(0)} LY/H`;
+    const fullRate=CRUISE.lyPerSec*Math.max(cruise.throttle,0.05)*(cruise.over?CRUISE.overdrive:1);
+    const left=cruise.ly-cruise.done;
+    $("chEta").textContent=`ETA ${lyRate>0.001?fmtClock(left/lyRate):fullRate>0.001?`~${fmtClock(left/fullRate)}`:"--:--"}`;
+    $("chThr").textContent=`${cruise.over?"OVERDRIVE":"THROTTLE"} ${Math.round(cruise.throttle*100)}%`;
+    const touch=typeof IS_TOUCH!=="undefined"&&IS_TOUCH;
+    const hint=cruise.fuelOut?"FUEL DEPLETED — DRIFTING · LOAD FUEL CELLS (SHIP PANEL) OR ABORT"
+      :cruise.onCourse<0.35?`OFF COURSE — TURN TOWARD ✦ ${sys.name}`
+      :touch?"ON COURSE · STICK ▲▼ THROTTLE · BOOST = OVERDRIVE · BRAKE · ☰ PULSE DRIVE = ABORT"
+      :"ON COURSE · W/S THROTTLE · SHIFT OVERDRIVE · X BRAKE · H ABORT";
+    const hEl=$("chHint");if(hEl.textContent!==hint)hEl.textContent=hint;
+    hud.classList.toggle("warn",cruise.onCourse<0.35||cruise.fuelOut);
+    placeMark($("cruiseStarMark"),cruise.star.position,`✦ ${sys.name}`);
+    const em=$("cruiseEvtMark");
+    if(cruise.mark&&cruise.mark.node&&cruise.mark.label)placeMark(em,cruise.mark.node.getAbsolutePosition(),cruise.mark.label);
+    else em.classList.remove("on");
+  }
+  function hideCruiseHUD(){["cruiseHud"].forEach(id=>$(id)?.classList.remove("active"));["cruiseStarMark","cruiseEvtMark"].forEach(id=>$(id)?.classList.remove("on"));$("game-shell").classList.remove("in-nebula","cruising");}
+
+  /* ---------- cruise ---------- */
+  function travelBlocked(verb){
+    if(!state.flying){toast(`BOARD THE RANGER [F] AND CLIMB TO DEEP SPACE TO ${verb}`);return true;}
+    if(shipSys.crashed||shipSys.crashing){toast("RANGER DISABLED — REPAIR THE HULL FIRST");return true;}
+    if(shipAlt()<CRUISE.minAlt){toast(`CLIMB TO DEEP SPACE TO ${verb} — ALT ${CRUISE.minAlt} M+ (NOW ${Math.max(0,Math.round(shipAlt()))} M) · HOLD [SPACE]`);return true;}
+    return false;
+  }
+  function startCruise(sysId){
+    if(sysId===state.systemId)return false;
+    if(travelBusy()){toast("ALREADY UNDER WAY");return false;}
+    if(travelBlocked("SET AN INTERSTELLAR COURSE"))return false;
+    if(shipSys.fuel<=1){toast("NO FUEL — LOAD FUEL CELLS [K]");return false;}
+    if(PLANETS.findIndex(p=>p.systemId===sysId)<0)return false;
+    const sys=systemById(sysId);
+    const dir=courseDir(state.systemId,sysId);
+    shipPhys.pulseTarget=null;shipPhys.autoLanding=false;shipPhys.autoDescent=false;
+    Object.assign(cruise,{active:true,sysId,ly:systemDistanceLY(state.systemId,sysId)||40,done:0,throttle:1,over:false,u:0,dir,t:0,
+      nextMark:7,mark:null,fuelOut:false,offWarn:3,hidden:[],hiddenDone:false,align:0,onCourse:0});
+    travelHud();buildCruiseScene(sys);
+    $("flightPrompt")?.classList.remove("active");
+    $("game-shell").classList.add("cruising");
+    toast(`COURSE SET — ${sys.name} · ${cruise.ly} LY · TURN TOWARD ✦ AND FLY`);
+    return true;
+  }
+  function buildCruiseScene(sys){
+    const root=cruise.root=new BABYLON.TransformNode("cruise-root",scene);
+    cruise.mats=[];cruise.texs=[];
+    const tint=BABYLON.Color3.FromHexString(sys.uiColor);
+    const star=BABYLON.MeshBuilder.CreateSphere("cruise-star",{diameter:1,segments:24},scene);
+    star.parent=root;star.isPickable=false;
+    const sm=new BABYLON.StandardMaterial("cruise-star-mat",scene);
+    sm.emissiveColor=BABYLON.Color3.FromHexString(sys.mapGrad[0]);sm.diffuseColor=BLACK3;sm.specularColor=BLACK3;sm.disableLighting=true;sm.fogEnabled=false;
+    star.material=sm;
+    const halo=BABYLON.MeshBuilder.CreatePlane("cruise-halo",{size:1},scene);
+    halo.parent=root;halo.isPickable=false;halo.billboardMode=BABYLON.Mesh.BILLBOARDMODE_ALL;
+    halo.material=glowMat("cruise-halo-mat",glowTex(),tint.scale(0.55),0.95);
+    cruise.star=star;cruise.halo=halo;cruise.mats.push(sm,halo.material);
+    const OFF=[[-0.2,0.05,560],[0.17,-0.04,470],[0.06,0.15,400]];
+    cruise.planets=PLANETS.filter(p=>p.systemId===sys.id).map((p,i)=>{
+      const g=BABYLON.MeshBuilder.CreateSphere("cruise-world-"+p.id,{diameter:1,segments:32},scene);
+      g.parent=root;g.isPickable=false;g.setEnabled(false);
+      const m=new BABYLON.StandardMaterial("cruise-world-mat-"+p.id,scene);
+      const tx=new BABYLON.Texture(p.planetTex,scene);
+      m.diffuseTexture=tx;m.emissiveTexture=tx;m.emissiveColor=BLACK3;m.specularColor=BLACK3;m.fogEnabled=false;
+      g.material=m;cruise.mats.push(m);cruise.texs.push(tx);
+      const o=OFF[i%OFF.length];return {mesh:g,ox:o[0],oy:o[1],size:o[2]};
+    });
+    // speed streaks: emitted ahead of the nose, flowing back past the hull, stretched along their motion
+    const em=BABYLON.MeshBuilder.CreateBox("cruise-dust-emitter",{size:0.1},scene);
+    em.parent=shipRoot;em.isVisible=false;em.isPickable=false;
+    const touch=typeof IS_TOUCH!=="undefined"&&IS_TOUCH;
+    const ps=new BABYLON.ParticleSystem("cruise-dust",touch?900:1800,scene);
+    ps.particleTexture=dotTex();ps.emitter=em;
+    ps.createBoxEmitter(new V3(-0.025,-0.025,-1),new V3(0.025,0.025,-1),new V3(-95,-55,60),new V3(95,55,430));
+    ps.billboardMode=BABYLON.ParticleSystem.BILLBOARDMODE_STRETCHED;
+    ps.minSize=0.16;ps.maxSize=0.4;ps.minScaleX=1;ps.maxScaleX=1;ps.minScaleY=9;ps.maxScaleY=24;
+    ps.minLifeTime=0.55;ps.maxLifeTime=0.95;ps.emitRate=touch?480:950;ps.updateSpeed=1/60;
+    ps.color1=new BABYLON.Color4(0.8,0.92,1,0.9);ps.color2=new BABYLON.Color4(tint.r,tint.g,tint.b,0.75);ps.colorDead=new BABYLON.Color4(0,0,0,0);
+    ps.blendMode=BABYLON.ParticleSystem.BLENDMODE_ADD;ps.minEmitPower=ps.maxEmitPower=CRUISE.speed;
+    ps.start();
+    cruise.dust=ps;cruise.dustEm=em;
+  }
+  function endCruise(restore,msg){
+    if(!cruise.active)return;
+    cruise.active=false;
+    if(cruise.dust){cruise.dust.stop();cruise.dust.dispose(false);cruise.dust=null;}
+    if(cruise.dustEm){cruise.dustEm.dispose();cruise.dustEm=null;}
+    if(cruise.root){cruise.root.dispose(false,false);cruise.root=null;}
+    cruise.mats.forEach(m=>{if(!m.isDisposed?.())m.dispose(false,false);});
+    cruise.texs.forEach(t=>t.dispose());
+    cruise.mats=[];cruise.texs=[];cruise.planets=[];cruise.mark=null;cruise.star=null;cruise.halo=null;
+    if(restore)cruise.hidden.forEach(n=>{if(n&&!n.isDisposed?.())n.setEnabled(true);});
+    cruise.hidden=[];
+    hideCruiseHUD();
+    if(msg)toast(msg);
+  }
+  function abortCruise(){
+    if(!cruise.active)return;
+    travelFlash(420);
+    endCruise(true,`CRUISE ABORTED — EMERGENCY RETURN TO ${systemById(state.systemId).name} SYSTEM`);
+  }
+  // Ship handling while cruising: full steering, but the hull never translates (the cruise layer moves instead)
+  function cruiseShipStep(dt){
+    if(jump.phase==="tunnel"){shipPhys.vel.set(0,0,0);state.flightSpeed=0;shipPhys.boosting=true;return;}
+    const yawIn=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
+    const pitchIn=(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0)+(keys.Space?-0.7:0)+(keys.KeyC||keys.ControlLeft?0.7:0);
+    shipPhys.yawVel+=yawIn*2.8*dt;shipPhys.pitchVel+=pitchIn*2.3*dt;
+    const damp=Math.exp(-4.5*dt);shipPhys.yawVel*=damp;shipPhys.pitchVel*=damp;shipPhys.rollVel*=damp;
+    shipRoot.rotation.y+=shipPhys.yawVel*dt;
+    shipRoot.rotation.x=clamp(shipRoot.rotation.x+shipPhys.pitchVel*dt,-1.25,1.25);
+    shipRoot.rotation.z=BABYLON.Scalar.Lerp(shipRoot.rotation.z,-yawIn*0.42,Math.min(1,dt*3.5));
+    if(keys.KeyW)cruise.throttle=Math.min(1,cruise.throttle+0.45*dt);
+    if(keys.KeyS)cruise.throttle=Math.max(0,cruise.throttle-0.6*dt);
+    if(keys.KeyX)cruise.throttle=Math.max(0,cruise.throttle-1.6*dt);
+    cruise.over=!!(keys.ShiftLeft||keys.ShiftRight)&&cruise.throttle>0.4&&shipSys.fuel>0;
+    shipPhys.boosting=cruise.over||cruise.throttle>0.6;shipPhys.braking=!!keys.KeyX;
+    shipPhys.boostEnergy=Math.min(100,shipPhys.boostEnergy+16*dt);
+  }
+  // once the home system is well behind: switch off everything of the old world except the sky backdrop,
+  // the (shrinking) sun & neighbour planets and live ships — restored if the cruise is aborted
+  function hideHomeSystem(){
+    if(cruise.hiddenDone||!worldRoot)return;cruise.hiddenDone=true;
+    const keep=new Set([solarGroup,homeGlobe,spaceDome,atmoDome,...skyPlanets.map(sp=>sp.mesh),...monsters.map(m=>m.root)]);
+    worldRoot.getChildren().forEach(n=>{
+      if(keep.has(n)||n.name==="space-star"||n.name==="raider"||!n.isEnabled?.())return;
+      n.setEnabled(false);cruise.hidden.push(n);
+    });
+    if(landingPad&&landingPad.isEnabled()){landingPad.setEnabled(false);cruise.hidden.push(landingPad);}
+  }
+  // after updateSpaceTransition: the home system shrinks away behind the ship during the first fifth of the trip
+  function updateCruiseLate(){
+    if(!cruise.active)return;
+    const f=clamp(cruise.done/(cruise.ly*0.2),0,1),k=1-f*f*(3-2*f);
+    skyPlanets.forEach(sp=>{sp.mesh.scaling.scaleInPlace(Math.max(0.0001,k));sp.mesh.setEnabled(k>0.01);});
+    if(solarGroup){solarGroup.scaling.scaleInPlace(0.08+0.92*k);solarCoronaMats.forEach(({mat})=>mat.alpha*=0.25+0.75*k);}
+    if(homeGlobe&&homeGlobe.isEnabled()){
+      if(homeGlobeMat)homeGlobeMat.alpha*=k;if(homeAtmoMat)homeAtmoMat.alpha*=k;if(homeHaloMat)homeHaloMat.alpha*=k;if(homeRingMat)homeRingMat.alpha*=k;
+      homeGlobe.scaling.setAll(0.35+0.65*k);
+    }
+    if(f>0.1)hideHomeSystem();
+  }
+  function updateCruise(dt){
+    if(!state.flying||shipSys.crashing||shipSys.crashed){endCruise(true,"CRUISE INTERRUPTED — RANGER DISABLED");return;}
+    const sys=systemById(cruise.sysId),sp=shipRoot.position,fwd=shipFwd();
+    const fuelOk=shipSys.fuel>0,thr=cruise.throttle,mult=cruise.over?CRUISE.overdrive:1;
+    if(!fuelOk&&!cruise.fuelOut)toast("FUEL DEPLETED — DRIFTING · LOAD FUEL CELLS OR ABORT [H]");
+    cruise.fuelOut=!fuelOk;
+    const u=CRUISE.speed*(fuelOk?(0.05+thr*0.95)*mult:0.05);
+    cruise.u=u;cruise.t+=dt;
+    cruise.align=V3.Dot(fwd,cruise.dir);
+    cruise.onCourse=clamp((cruise.align-0.6)/0.34,0,1);
+    const lyRate=fuelOk?CRUISE.lyPerSec*thr*mult*cruise.onCourse:0;
+    cruise.done=Math.min(cruise.ly,cruise.done+lyRate*dt);
+    burnFuel(dt,0.02+lyRate*CRUISE.fuelPerLY*(cruise.over?CRUISE.overFuel:1));
+    // treadmill: everything in the cruise layer flows past the stationary hull
+    const disp=fwd.scale(u*dt);
+    if(cruise.mark)updateMark(dt,disp,fwd);
+    // the target star stays pinned to the course direction and swells as you close in
+    const p=cruise.done/cruise.ly;
+    cruise.star.position.copyFrom(sp.add(cruise.dir.scale(CRUISE.starDist)));
+    const sd=50+3800*Math.pow(p,2.3);
+    cruise.star.scaling.setAll(sd);cruise.halo.position.copyFrom(cruise.star.position);
+    cruise.halo.scaling.setAll(sd*4.2+520*(1-p));
+    cruise.halo.material.alpha=0.65+0.3*Math.sin(time*2.1)*0.15+0.25*p;
+    const right=V3.Cross(V3.Up(),cruise.dir).normalize(),up=V3.Cross(cruise.dir,right);
+    const q=clamp((p-0.55)/0.45,0,1);
+    cruise.planets.forEach(pl=>{
+      pl.mesh.setEnabled(q>0);if(q<=0)return;
+      const d=BABYLON.Scalar.Lerp(15000,6500,q);
+      const dirP=cruise.dir.add(right.scale(pl.ox*(0.4+0.6*q))).add(up.scale(pl.oy*(0.4+0.6*q))).normalize();
+      pl.mesh.position.copyFrom(sp.add(dirP.scale(d)));
+      pl.mesh.scaling.setAll(20+pl.size*q*q);pl.mesh.rotation.y+=dt*0.05;
+    });
+    // landmarks along the way
+    if(!cruise.mark&&p<0.9){
+      cruise.nextMark-=dt*(thr>0.15&&cruise.onCourse>0.3?1:0.35);
+      if(cruise.nextMark<=0){spawnMark(fwd);cruise.nextMark=20+Math.random()*12;}
+    }
+    // speed shimmy + dust density follow the throttle
+    camShake=Math.max(camShake,0.012+0.045*thr*mult);
+    const ps=cruise.dust;
+    ps.minEmitPower=ps.maxEmitPower=Math.max(40,u);
+    const life=Math.min(5,470/Math.max(u,40));ps.minLifeTime=life*0.6;ps.maxLifeTime=life;
+    ps.emitRate=(IS_TOUCH?480:950)*clamp(u/CRUISE.speed,0.15,1.6);
+    if(cruise.onCourse<0.35&&thr>0.1&&!cruise.fuelOut){cruise.offWarn-=dt;if(cruise.offWarn<=0){toast(`OFF COURSE — TURN TOWARD ✦ ${sys.name}`);cruise.offWarn=7;}}
+    shipPhys.vel.copyFrom(fwd.scale(Math.min(u,95)));state.flightSpeed=u/60;
+    updateCruiseHUD(sys,lyRate);
+    if(cruise.done>=cruise.ly)arriveSystem(cruise.sysId,"cruise");
+  }
+
+  /* ---------- landmarks: asteroid fields, nebulae, derelicts, raider ambushes ---------- */
+  function spawnMark(fwd){
+    const sp=shipRoot.position,r=Math.random();
+    const kind=cruise.t<14?"asteroids":r<0.32?"asteroids":r<0.57?"nebula":r<0.82?"wreck":"raiders";
+    const right=V3.Cross(V3.Up(),fwd).normalize(),up=V3.Cross(fwd,right);
+    const L=(a,b,c=0)=>right.scale(a).add(up.scale(b)).add(fwd.scale(c));
+    if(kind==="raiders"){
+      for(let k=0;k<2;k++)spawnRaider(pickRaider(),sp.add(fwd.scale(520+k*90)).add(L((k?1:-1)*(80+Math.random()*80),(Math.random()-.5)*60)));
+      toast("⚠ RAIDER AMBUSH — THEY'VE MATCHED YOUR CRUISE SPEED · WEAPONS FREE");
+      return;
+    }
+    const node=new BABYLON.TransformNode("cruise-mark-"+kind,scene);node.parent=cruise.root;
+    const m={kind,node,parts:[],label:"",done:false};
+    if(kind==="asteroids"){
+      node.position.copyFrom(sp.add(fwd.scale(1800)).add(L((Math.random()-.5)*80,(Math.random()-.5)*50)));
+      for(let i=0;i<36;i++){
+        const s=3+Math.pow(Math.random(),1.6)*11;
+        const rock=BABYLON.MeshBuilder.CreatePolyhedron("cruise-rock",{type:Math.random()<0.5?2:3,size:s*0.6},scene);
+        rock.parent=node;rock.material=rockMat();rock.isPickable=false;
+        rock.scaling.set(0.7+Math.random()*0.6,0.6+Math.random()*0.5,0.7+Math.random()*0.6);
+        rock.rotation.set(Math.random()*6,Math.random()*6,Math.random()*6);
+        const c=Math.random()<0.6?0.55:1;
+        rock.position.copyFrom(L((Math.random()-.5)*330*c,(Math.random()-.5)*210*c,(Math.random()-.5)*420));
+        m.parts.push({mesh:rock,r:s*0.75,spin:(Math.random()-.5)*1.4});
+      }
+      m.label="⚠ ASTEROIDS";
+      toast("⚠ ASTEROID FIELD AHEAD — STEER AROUND IT OR THROTTLE DOWN [S]");
+    }else if(kind==="nebula"){
+      node.position.copyFrom(sp.add(fwd.scale(2300)).add(L((Math.random()-.5)*160,(Math.random()-.5)*90)));
+      const ci=Math.floor(Math.random()*NEB_COLS.length);
+      for(let i=0;i<10;i++){
+        const s=260+Math.random()*420;
+        const pl=BABYLON.MeshBuilder.CreatePlane("cruise-neb",{size:s},scene);
+        pl.parent=node;pl.billboardMode=BABYLON.Mesh.BILLBOARDMODE_ALL;pl.isPickable=false;
+        pl.material=nebMat((ci+(i%3===0?1:0))%NEB_COLS.length);
+        pl.position.copyFrom(L((Math.random()-.5)*380,(Math.random()-.5)*240,(Math.random()-.5)*700));
+        m.parts.push({mesh:pl,r:s*0.42});
+      }
+      m.label="☁ NEBULA";
+      toast("☁ NEBULA AHEAD — ITS IONISED GAS RECHARGES SHIELDS");
+    }else{
+      const side=Math.random()<0.5?-1:1;
+      node.position.copyFrom(sp.add(fwd.scale(1900)).add(L(side*(30+Math.random()*45),(Math.random()-.5)*40)));
+      const hull=BABYLON.MeshBuilder.CreateBox("cruise-hulk",{width:12,height:5,depth:30},scene);
+      hull.parent=node;hull.material=hulkMat();hull.rotation.set(0.3,Math.random()*6,0.5);hull.isPickable=false;
+      const eng=BABYLON.MeshBuilder.CreateCylinder("cruise-hulk-eng",{diameter:5,height:9},scene);
+      eng.parent=hull;eng.material=hulkMat();eng.rotation.x=Math.PI/2;eng.position.set(4,0,-17);
+      const eng2=eng.clone("cruise-hulk-eng2");eng2.parent=hull;eng2.position.x=-4;
+      for(let i=0;i<10;i++){
+        const b=BABYLON.MeshBuilder.CreateBox("cruise-debris",{size:1+Math.random()*2.6},scene);
+        b.parent=node;b.material=hulkMat();b.isPickable=false;
+        b.position.copyFrom(L((Math.random()-.5)*60,(Math.random()-.5)*40,(Math.random()-.5)*70));
+        m.parts.push({mesh:b,r:0,spin:(Math.random()-.5)*2});
+      }
+      const bl=BABYLON.MeshBuilder.CreateSphere("cruise-hulk-beacon",{diameter:1.6,segments:8},scene);
+      bl.parent=hull;bl.material=beaconMat();bl.position.set(0,3,8);
+      m.hull=hull;m.blink=bl;m.label="◈ DERELICT";
+      toast("◈ DERELICT AHEAD — FLY CLOSE TO SALVAGE IT");
+    }
+    cruise.mark=m;
+  }
+  function updateMark(dt,disp,fwd){
+    const m=cruise.mark,sp=shipRoot.position,node=m.node;
+    node.position.subtractInPlace(disp);
+    node.computeWorldMatrix(true);
+    if(m.kind==="asteroids"){
+      for(const part of m.parts){
+        if(part.hit)continue;
+        part.mesh.rotation.y+=part.spin*dt;part.mesh.rotation.x+=part.spin*0.6*dt;
+        const now=part.mesh.getAbsolutePosition().subtract(sp),before=now.add(disp);
+        if(sweptDist(before,now)<part.r+3.4){
+          part.hit=true;part.mesh.setEnabled(false);
+          shipTakeDamage(4+cruise.u*0.012,"asteroid");camShake=Math.max(camShake,0.7);
+          toast(`ASTEROID IMPACT — HULL ${Math.round(shipSys.hull)}%`);
+        }
+      }
+    }else if(m.kind==="nebula"){
+      let inside=false;
+      for(const part of m.parts){
+        const dc=V3.Distance(part.mesh.getAbsolutePosition(),camera.position);
+        part.mesh.visibility=clamp((dc-part.r*0.15)/(part.r*0.9),0,1);
+        if(V3.Distance(part.mesh.getAbsolutePosition(),sp)<part.r)inside=true;
+      }
+      $("game-shell").classList.toggle("in-nebula",inside);
+      if(inside){shipPhys.shields=Math.min(100,shipPhys.shields+30*dt);if(!m.done){m.done=true;toast("☁ INSIDE THE NEBULA — SHIELDS RECHARGING");}}
+    }else{
+      m.parts.forEach(pt=>{pt.mesh.rotation.x+=pt.spin*dt;});
+      if(m.blink)m.blink.setEnabled(Math.sin(time*6)>0);
+      const now=m.hull.getAbsolutePosition().subtract(sp),before=now.add(disp),d=sweptDist(before,now);
+      if(d<11&&!m.bumped){m.bumped=true;shipTakeDamage(6+cruise.u*0.01,"wreck");camShake=Math.max(camShake,0.6);}
+      if(d<60&&!m.done){
+        m.done=true;m.label="";
+        const got=[];
+        for(const [item,a,b,pr] of LOOT_TABLES.wreck)if(Math.random()<pr){const n=a+Math.floor(Math.random()*(b-a+1));const r=giveItem(item,n,{quiet:true});if(r&&r.got)got.push(`${item} ×${r.got}`);}
+        toast(got.length?`◈ DERELICT SALVAGED — ${got.join(", ")}`:"◈ DERELICT SALVAGED — HOLD FULL, NOTHING TAKEN");
+      }
+    }
+    // gone once it is well behind the ship
+    const rel=node.position.subtract(sp);
+    if(V3.Dot(rel,fwd)<-700||rel.length()>4200){
+      if(m.kind==="wreck"&&!m.done)toast("◈ DERELICT MISSED");
+      node.dispose(false,false);cruise.mark=null;$("game-shell").classList.remove("in-nebula");
+    }
+  }
+
+  /* ---------- hyperjump: deep space only, charge-up, hyperspace tunnel ---------- */
+  function requestHyperjump(sysId){
+    if(sysId===state.systemId)return false;
+    if(travelBusy()){toast(cruise.active?"DROP OUT OF CRUISE FIRST — [H] ABORT":"HYPERDRIVE ALREADY ENGAGED");return false;}
+    if(travelBlocked("HYPERJUMP"))return false;
+    if(shipSys.fuel<HYPERJUMP_FUEL){toast(`HYPERJUMP NEEDS ${HYPERJUMP_FUEL}% FUEL — TANKS AT ${Math.round(shipSys.fuel)}%`);return false;}
+    if(totalItem("Quantum Core")<HYPERJUMP_CORES){toast(`HYPERJUMP NEEDS ${HYPERJUMP_CORES} QUANTUM CORE — SALVAGE OR CRAFT [C]`);return false;}
+    if(PLANETS.findIndex(p=>p.systemId===sysId)<0)return false;
+    shipPhys.pulseTarget=null;shipPhys.autoDescent=false;
+    Object.assign(jump,{phase:"charge",t:0,sysId,loaded:false,msg:""});
+    travelHud();
+    toast(`HYPERDRIVE CHARGING — ${systemById(sysId).name} · STAY IN DEEP SPACE · [X] CANCEL`);
+    return true;
+  }
+  function cancelJump(msg){jump.phase=null;$("jumpHud")?.classList.remove("active");if(msg)toast(msg);}
+  function hyperStreakTex(sys){
+    const W=256,H=512,t=new BABYLON.DynamicTexture("hyper-streaks",{width:W,height:H},scene,true);
+    const c=t.getContext();c.clearRect(0,0,W,H);
+    const cols=["#ffffff",sys.mapGrad[0],sys.mapGrad[1],"#86dcff","#ffffff"];
+    for(let i=0;i<170;i++){
+      const x=Math.random()*W,y=Math.random()*H,len=40+Math.random()*240,w=0.6+Math.random()*2.4;
+      const g=c.createLinearGradient(0,y,0,y+len);
+      g.addColorStop(0,"rgba(255,255,255,0)");g.addColorStop(0.5,cols[i%cols.length]);g.addColorStop(1,"rgba(255,255,255,0)");
+      c.globalAlpha=0.3+Math.random()*0.7;c.fillStyle=g;c.fillRect(x,y,w,len);
+      if(y+len>H){const g2=c.createLinearGradient(0,y-H,0,y-H+len);g2.addColorStop(0,"rgba(255,255,255,0)");g2.addColorStop(0.5,cols[i%cols.length]);g2.addColorStop(1,"rgba(255,255,255,0)");c.fillStyle=g2;c.fillRect(x,y-H,w,len);}
+    }
+    c.globalAlpha=1;t.update();t.hasAlpha=true;
+    t.wrapU=t.wrapV=BABYLON.Texture.WRAP_ADDRESSMODE;
+    return t;
+  }
+  function buildTunnel(sys){
+    const mk=(name,dia,us,vs,col)=>{
+      const tx=hyperStreakTex(sys);tx.uScale=us;tx.vScale=vs; // own texture per layer (a cloned DynamicTexture never becomes ready)
+      const cyl=BABYLON.MeshBuilder.CreateCylinder(name,{diameter:dia,height:1100,tessellation:36,cap:BABYLON.Mesh.NO_CAP},scene);
+      cyl.rotation.x=Math.PI/2;cyl.bakeCurrentTransformIntoVertices();cyl.isPickable=false;cyl.alwaysSelectAsActiveMesh=true;cyl.alphaIndex=20; // axis along +Z, aimed down the view each frame
+      const m=glowMat(name+"-mat",tx,col,0);m.emissiveTexture=tx;m.opacityTexture=tx;
+      cyl.material=m;jump.meshes.push(cyl);jump.mats.push(m);return {cyl,m,tx,spin:0};
+    };
+    jump.layers=[mk("hyper-outer",46,3,2.2,new BABYLON.Color3(0.03,0.08,0.16)),mk("hyper-inner",30,2,3.4,new BABYLON.Color3(0.02,0.03,0.08))];
+    // dark backing tube so the normal sky disappears while in hyperspace
+    const back=BABYLON.MeshBuilder.CreateCylinder("hyper-back",{diameter:60,height:1100,tessellation:24,cap:BABYLON.Mesh.NO_CAP},scene);
+    back.rotation.x=Math.PI/2;back.bakeCurrentTransformIntoVertices();back.isPickable=false;back.alwaysSelectAsActiveMesh=true;back.alphaIndex=10; // drawn before the streak layers
+    const bm=new BABYLON.StandardMaterial("hyper-back-mat",scene);
+    bm.diffuseColor=BLACK3;bm.specularColor=BLACK3;bm.emissiveColor=new BABYLON.Color3(0.01,0.025,0.06);bm.disableLighting=true;bm.fogEnabled=false;bm.backFaceCulling=false;bm.alpha=0;
+    back.material=bm;jump.meshes.push(back);jump.mats.push(bm);jump.back=back;jump.backMat=bm;
+    const end=BABYLON.MeshBuilder.CreatePlane("hyper-end",{size:170},scene);
+    end.billboardMode=BABYLON.Mesh.BILLBOARDMODE_ALL;end.isPickable=false;end.alwaysSelectAsActiveMesh=true;end.alphaIndex=30;jump.end=end;
+    const em=glowMat("hyper-end-mat",glowTex(),BABYLON.Color3.FromHexString(sys.uiColor).scale(0.5),0);
+    end.material=em;jump.meshes.push(end);jump.mats.push(em);jump.endMat=em;
+    placeTunnel();
+  }
+  // the tunnel follows the view: centred on the camera, pointing where it looks
+  function placeTunnel(){
+    const f=camera.getDirection(V3.Forward()),c=camera.position;
+    (jump.layers||[]).forEach(l=>{l.cyl.position.copyFrom(c.add(f.scale(380)));l.cyl.lookAt(c.add(f.scale(2000)),0,0,l.spin);});
+    if(jump.end)jump.end.position.copyFrom(c.add(f.scale(930)));
+    if(jump.back){jump.back.position.copyFrom(c.add(f.scale(380)));jump.back.lookAt(c.add(f.scale(2000)));}
+  }
+  function disposeTunnel(){
+    jump.meshes.forEach(m=>m.dispose(false,false));jump.mats.forEach(m=>m.dispose(false,false));
+    (jump.layers||[]).forEach(l=>l.tx.dispose());if(jump.tex)jump.tex.dispose();
+    jump.meshes=[];jump.mats=[];jump.layers=null;jump.tex=null;jump.endMat=null;jump.end=null;jump.back=null;jump.backMat=null;
+  }
+  function updateJump(dt){
+    if(state.paused)return;
+    jump.t+=dt;
+    const hud=$("jumpHud");
+    if(jump.phase==="charge"){
+      if(!inDeepSpace()){cancelJump("HYPERJUMP ABORTED — LEFT DEEP SPACE");return;}
+      if(keys.KeyX){cancelJump("HYPERJUMP CANCELLED");return;}
+      const k=Math.min(1,jump.t/CRUISE.chargeTime);
+      hud.classList.add("active");
+      $("jumpFill").style.width=`${(k*100).toFixed(0)}%`;
+      $("jumpTxt").textContent=`${systemById(jump.sysId).name} · JUMP IN ${Math.max(0,CRUISE.chargeTime-jump.t).toFixed(1)} S · ${IS_TOUCH?"BRAKE":"[X]"} CANCEL`;
+      camShake=Math.max(camShake,0.03+0.3*k*k);
+      if(k>=1){
+        if(shipSys.fuel<HYPERJUMP_FUEL||totalItem("Quantum Core")<HYPERJUMP_CORES){cancelJump("HYPERJUMP FAILED — FUEL OR QUANTUM CORE MISSING");return;}
+        consumeItem("Quantum Core",HYPERJUMP_CORES);shipSys.fuel-=HYPERJUMP_FUEL;
+        hud.classList.remove("active");
+        jump.phase="tunnel";jump.t=0;jump.loaded=false;
+        buildTunnel(systemById(jump.sysId));travelFlash(380);
+        $("game-shell").classList.add("hyperspace");
+      }
+    }else if(jump.phase==="tunnel"){
+      const T=CRUISE.tunnelTime,fadeIn=Math.min(1,jump.t/0.35),fadeOut=Math.min(1,(T-jump.t)/0.5),a=Math.max(0,Math.min(fadeIn,fadeOut));
+      (jump.layers||[]).forEach((l,i)=>{l.tx.vOffset-=dt*(i?3.1:2.2)*(0.6+fadeIn);l.spin+=dt*(i?-0.9:0.5);l.m.alpha=a*(i?0.8:0.95);});
+      placeTunnel();
+      if(jump.endMat)jump.endMat.alpha=a*(0.6+0.4*Math.sin(time*9));
+      if(jump.backMat)jump.backMat.alpha=a*0.9;
+      camShake=Math.max(camShake,0.16*a);
+      if(!jump.loaded&&jump.t>1.3){jump.loaded=true;arriveSystem(jump.sysId,"jump");}
+      if(jump.t>=T){disposeTunnel();jump.phase=null;travelFlash(450);$("game-shell").classList.remove("hyperspace");if(jump.msg)toast(jump.msg);}
+    }
+  }
+
+  /* ---------- arrival (cruise or hyperjump): orbit above the system's first world ---------- */
+  function arriveSystem(sysId,how){
+    // arrive over the GPS world if one is set in that system, else its first world
+    const gpsHere=gpsPlanetIndex!==null&&PLANETS[gpsPlanetIndex]?.systemId===sysId;
+    const idx=gpsHere?gpsPlanetIndex:PLANETS.findIndex(p=>p.systemId===sysId);if(idx<0)return;
+    const sys=systemById(sysId),ly=systemDistanceLY(state.systemId,sysId);
+    if(cruise.active)endCruise(false);
+    if(how!=="jump")travelFlash(650);
+    loadPlanet(idx,false,true);
+    homeGlobeAnchor=null;
+    let ax=0,az=12;
+    const stations=pois.filter(q=>q.kind==="station");
+    for(let i=0;i<24&&stations.some(q=>Math.hypot(q.pos.x-ax,q.pos.z-az)<900);i++){const a=i*2.4,r=300+i*45;ax=Math.cos(a)*r;az=Math.sin(a)*r;}
+    shipRoot.position.set(ax,heightAt(ax,az)+380,az);
+    shipRoot.rotation.set(0.3,Math.PI,0);
+    shipPhys.vel.set(0,-6,-30);shipPhys.pulseTarget=null;shipPhys.autoLanding=false;
+    const msg=`${how==="jump"?"HYPERJUMP":"CRUISE"} COMPLETE — ${sys.name} SYSTEM (${ly} LY) · ${PLANETS[idx].name} BELOW · DESCEND [C] / AUTO-DESCENT [R]`;
+    if(how==="jump")jump.msg=msg;else toast(msg);
+  }
+
+  /* ---------- interstellar GPS: a planet in another star system ---------- */
+  function interstellarGPS(){
+    if(gpsPlanetIndex===null)return null;
+    const p=PLANETS[gpsPlanetIndex];if(!p||p.systemId===state.systemId||!playerRoot)return null;
+    const sys=systemById(p.systemId),dir=courseDir(state.systemId,p.systemId);
+    const pos=state.flying&&shipRoot?shipRoot.position:playerRoot.position;
+    return {label:`${p.name} · ${sys.name}`,x:pos.x+dir.x*1e5,z:pos.z+dir.z*1e5,y:pos.y+dir.y*1e5,isPlanet:false,
+      interstellar:true,ly:systemDistanceLY(state.systemId,p.systemId),dir,sys,planet:p,color:sys.uiColor};
+  }
+  let igpsStar=null;
+  function updateInterstellarGPS(){
+    const ig=interstellarGPS();
+    const el=$("igpsMark");
+    const sameAsCruise=cruise.active&&ig&&cruise.sysId===ig.sys.id;
+    const show=!!ig&&!jump.phase&&!sameAsCruise&&!state.paused;
+    const alt=state.flying?shipAlt():0,spaceT=clamp((alt-55)/140,0,1);
+    if(show){
+      if(!igpsStar||igpsStar.isDisposed()){
+        igpsStar=BABYLON.MeshBuilder.CreatePlane("igps-star",{size:1},scene);
+        igpsStar.billboardMode=BABYLON.Mesh.BILLBOARDMODE_ALL;igpsStar.isPickable=false;
+        igpsStar.material=glowMat("igps-star-mat",glowTex(),new BABYLON.Color3(1,1,1),0.9);
+      }
+      // the destination star hangs in the sky in its real direction: faint by day, bright in space
+      igpsStar.setEnabled(true);
+      igpsStar.position.copyFrom(camera.position.add(ig.dir.scale(14000)));
+      igpsStar.scaling.setAll(260+200*spaceT);
+      igpsStar.material.emissiveColor=BABYLON.Color3.FromHexString(ig.sys.uiColor).scale(0.55);
+      igpsStar.material.alpha=0.25+0.7*Math.max(spaceT,env&&env.night?env.night*0.6:0);
+    }else if(igpsStar)igpsStar.setEnabled(false);
+    // on-screen ◎ marker while flying (always visible in deep space; clamps to the screen edge)
+    if(show&&state.flying){
+      travelHud();
+      placeMark($("igpsMark"),camera.position.add(ig.dir.scale(14000)),`${ig.planet.name} · ${ig.sys.name} ${ig.ly} LY${alt>=CRUISE.minAlt&&!cruise.active?" · M → FLY THERE":""}`);
+    }else el?.classList.remove("on");
+  }
+  function updateTravel(dt){
+    updateInterstellarGPS();
+    if(jump.phase)updateJump(dt);
+    if(cruise.active&&!state.paused)updateCruise(dt);
+  }
+  // Galaxy map status line
+  function travelReadyLine(){
+    return inDeepSpace()
+      ?`<b style="color:var(--mint)">✓ IN DEEP SPACE — READY TO CRUISE OR HYPERJUMP</b>`
+      :`<b style="color:var(--gold)">✕ BOARD THE RANGER AND CLIMB TO DEEP SPACE (ALT ${CRUISE.minAlt} M+) TO CRUISE OR HYPERJUMP</b>`;
+  }
+  // H aborts a cruise / cancels a charge; landing & auto-descent are locked out while under way
+  window.addEventListener("keydown",e=>{
+    if(!travelBusy()||e.repeat||state.paused)return;
+    if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;
+    if(e.code==="KeyH"){e.stopImmediatePropagation();if(cruise.active)abortCruise();else if(jump.phase==="charge")cancelJump("HYPERJUMP CANCELLED");return;}
+    if(e.code==="KeyF"||e.code==="KeyR"){e.stopImmediatePropagation();toast(cruise.active?"CRUISING — [H] ABORTS THE TRIP":"HYPERDRIVE ENGAGED — HOLD ON");}
+  },true);
+  if(location.search.includes("debug"))setTimeout(()=>{if(window.__echo)Object.assign(window.__echo,{cruise,jump,startCruise,requestHyperjump,abortCruise,shipSys,CRUISE,spawnMark,giveItem,shipFwd});},0);
+
+  /* ======================================================================
+     BINOCULARS — SCOUTING (extends TACTICAL GEAR)
+       · Hold the reticle on something for ~0.9 s to identify it: scanner UNKNOWN sites are identified
+         (added to radar / map), creatures show name, threat and health, flora / fauna / minerals can be
+         catalogued from range with [E].
+       · [LMB] sets a GPS waypoint at the ranged point · [RMB] drops a named map marker there.
+       · Modes are not cosmetic: OPTICS lose range in fog / dust / snow and at night (night predators are
+         nearly invisible); NIGHT VISION ignores darkness but glares out in daylight; THERMAL sees warm
+         bodies through fog and smoke out to 650 m, only in line of sight, with contrast against the planet's
+         ambient temperature (a 39 °C creature glows on GLACIES at night and all but vanishes on IGNIS at noon).
+       · Touch: BINO button on foot; while looking: + / − zoom, NV, THM, SCAN, GPS, MARK, ✕.
+     ====================================================================== */
+  const BINO_INTEL={dwell:0.9,thermalRange:650,thermalHotRange:900,maxRange:2450,refresh:0.1};
+  const bino={focus:null,dwell:0,known:new Set(),t:0,los:new Map(),reason:"",terrainT:0};
+  function binoActive(){return gear.binoOn&&!state.flying&&!state.dead;}
+  // effective identification range for the current mode, weather and light
+  function binoRanges(){
+    const fog=Math.max(1,envFogMul()),night=env.night||0;
+    const optic=Math.max(40,2400/Math.pow(fog,1.15)*(1-0.8*night));
+    let nv=Math.max(60,1600/Math.pow(fog,0.8));
+    const glare=night<0.3;
+    if(glare)nv=Math.min(nv,300);
+    return {optic,nv,thermal:BINO_INTEL.thermalRange,fog,night,glare};
+  }
+  const isWarm=c=>c.kind==="monster"||c.kind==="fauna"||c.kind==="ship"||c.kind==="poi"&&(c.poi.kind==="wreck"||c.poi.kind==="cargo"||c.poi.kind==="station")||c.kind==="mineral"&&c.obj.metadata?.meteor;
+  // everything the binoculars can look at
+  function binoCandidates(o,maxT){
+    const out=[],near=(p)=>V3.DistanceSquared(p,o)<maxT*maxT;
+    for(const m of monsters){if(m.dead||!m.root||m.root.isDisposed?.())continue;const p=monsterCenter(m);if(near(p))out.push({kind:"monster",obj:m.root,m,p,r:Math.max(m.radius*1.4,1.6),key:m.root.uniqueId});}
+    fauna.forEach(f=>{if(f.isDisposed?.())return;const p=f.position.add(new V3(0,0.8,0));if(near(p))out.push({kind:"fauna",obj:f,p,r:1.4,key:f.uniqueId});});
+    resources.forEach(r=>{if(r.isDisposed?.()||!r.metadata?.collectible)return;if(near(r.position))out.push({kind:"mineral",obj:r,p:r.position.add(new V3(0,0.8,0)),r:1.8,key:r.uniqueId});});
+    for(const f of flora){if(f.isDisposed?.())continue;if(V3.DistanceSquared(f.position,o)<360*360)out.push({kind:"flora",obj:f,p:f.position.add(new V3(0,1.2,0)),r:1.8,key:f.uniqueId});}
+    pois.forEach(poi=>{if(near(poi.pos))out.push({kind:"poi",poi,p:poi.pos,r:Math.max(8,poi.ir||6),key:"poi:"+poi.id});});
+    if(shipRoot&&near(shipRoot.position))out.push({kind:"ship",obj:shipRoot,p:shipRoot.position.add(new V3(0,1.2,0)),r:7,key:"ship"});
+    return out;
+  }
+  // what the reticle rests on (nearest candidate inside an angular tolerance that tightens with zoom)
+  function binoPick(){
+    const o=aimOrigin,d=aimDir,fov=binoFov();
+    const terr=rayTerrain(o,d,BINO_INTEL.maxRange);bino.terrainT=terr>0?terr:BINO_INTEL.maxRange;
+    let best=null;
+    for(const c of binoCandidates(o,BINO_INTEL.maxRange)){
+      const oc=c.p.subtract(o),t=V3.Dot(oc,d);if(t<3)continue;
+      if(t>bino.terrainT+c.r)continue; // behind a hill
+      const perp=oc.subtract(d.scale(t)).length(),tol=Math.max(c.r,t*fov*0.05);
+      if(perp>tol)continue;
+      const score=t+perp*4;
+      if(!best||score<best.score){c.t=t;c.score=score;best=c;}
+    }
+    return best;
+  }
+  // can the current mode resolve this target? returns "" if yes, else the reason
+  function binoBlocked(c){
+    const R=binoRanges(),mode=gear.binoMode;
+    if(mode===2){
+      if(!isWarm(c))return "NO HEAT SIGNATURE — SWITCH TO OPTICS";
+      return c.t<=(c.kind==="poi"||c.kind==="ship"||c.kind==="mineral"?BINO_INTEL.thermalHotRange:R.thermal)?"":"BEYOND THERMAL RANGE (650 M)";
+    }
+    let range=mode===1?R.nv:R.optic;
+    if(mode===0&&c.m&&c.m.cfg.nocturnal)range*=0.25; // dark-camouflaged night hunters
+    if(c.t<=range)return "";
+    if(mode===1&&R.glare)return "NIGHT VISION GLARE — DAYLIGHT";
+    if(mode===0&&R.night>0.45)return "TOO DARK — NIGHT VISION [N] / THERMAL [H]";
+    if(R.fog>1.6)return "OBSCURED BY WEATHER — THERMAL [H]";
+    return "OUT OF RANGE";
+  }
+  function binoName(c){
+    if(c.kind==="monster")return c.m.cfg.name.toUpperCase();
+    if(c.kind==="poi")return state.discoveredPois.has(c.poi.id)||bino.known.has(c.key)?c.poi.name:"UNKNOWN SIGNAL";
+    if(c.kind==="ship")return "RANGER SURVEYOR";
+    if(c.kind==="mineral")return (c.obj.metadata?.meteor?"METEORIC IRIDIUM":c.obj.metadata?.name||currentPlanet.mineralName||"MINERAL").toUpperCase();
+    return (c.obj.metadata?.name||c.kind).toUpperCase();
+  }
+  function binoIdentify(c){
+    if(bino.known.has(c.key))return;
+    bino.known.add(c.key);
+    if(c.kind==="poi"){
+      const fresh=!state.discoveredPois.has(c.poi.id);state.discoveredPois.add(c.poi.id);
+      toast(`BINOCULARS — ${POI_KINDS[c.poi.kind]?.label||"SITE"} IDENTIFIED: ${c.poi.name}${fresh?" · ADDED TO RADAR & MAP":""} · ${Math.round(c.t)} M`);
+    }else if(c.kind==="monster"){
+      toast(`BINOCULARS — ${binoName(c)} · ${threatOf(c.m).label} · ${Math.round(c.t)} M`);
+    }
+  }
+  function threatOf(m){
+    if(m.cfg.kind==="raider")return {label:"HOSTILE SHIP",lvl:3};
+    const dps=(m.cfg.damage||8)*(m.cfg.speed||5)/6+(m.cfg.hp||60)/40;
+    const lvl=m.cfg.nocturnal||dps>28?3:dps>18?2:1;
+    return {label:["","LOW THREAT","MODERATE THREAT","HIGH THREAT"][lvl],lvl};
+  }
+  function updateBinoIntel(dt){
+    if(!binoActive()){bino.focus=null;bino.dwell=0;return;}
+    bino.t-=dt;
+    if(bino.t<=0){
+      bino.t=BINO_INTEL.refresh;
+      const c=binoPick();
+      if(!c||!bino.focus||c.key!==bino.focus.key)bino.dwell=0;
+      bino.focus=c;
+      bino.reason=c?binoBlocked(c):"";
+    }
+    const c=bino.focus;
+    if(c&&!bino.reason){
+      bino.dwell+=dt;
+      if(bino.dwell>=BINO_INTEL.dwell)binoIdentify(c);
+    }
+    // weapons stay holstered while looking through the binoculars
+    weaponState.mouseTrigger=false;weaponState.aimHeld=false;
+  }
+  function binoPoint(){
+    const c=bino.focus;
+    if(c&&!bino.reason)return {x:c.p.x,z:c.p.z,label:bino.known.has(c.key)?binoName(c):null};
+    if(gear.binoRange<BINO_INTEL.maxRange){const p=aimOrigin.add(aimDir.scale(gear.binoRange));return {x:p.x,z:p.z,label:null};}
+    return null;
+  }
+  function binoGps(){
+    if(!binoActive())return;
+    const p=binoPoint();if(!p){toast("NO RANGE RETURN — AIM AT TERRAIN OR A TARGET");return;}
+    setWaypoint(p.x,p.z,p.label||"BINO FIX");
+    toast(`GPS WAYPOINT SET — ${p.label||"BINO FIX"} · ${Math.round(Math.hypot(p.x-playerRoot.position.x,p.z-playerRoot.position.z))} M`);
+  }
+  function binoMark(){
+    if(!binoActive())return;
+    const p=binoPoint();if(!p){toast("NO RANGE RETURN — AIM AT TERRAIN OR A TARGET");return;}
+    if(Math.abs(p.x)>MAP_HALF||Math.abs(p.z)>MAP_HALF){toast("OUTSIDE THE SURVEY AREA");return;}
+    const mk=markersOf(currentPlanet);
+    if(mk.length>=CART.markerMax){toast(`MARKER LIMIT (${CART.markerMax}) — REMOVE ONE ON THE MAP`);return;}
+    state.markerSeq++;
+    const m={x:p.x,z:p.z,name:p.label||`MARKER ${String(state.markerSeq).padStart(2,"0")}`,color:MARKER_COLORS[(state.markerSeq-1)%MARKER_COLORS.length]};
+    mk.push(m);toast(`${m.name} MARKED ON MAP — ${Math.round(Math.hypot(p.x-playerRoot.position.x,p.z-playerRoot.position.z))} M`);
+  }
+  function binoScan(){
+    const c=bino.focus;
+    if(!c){toast("NOTHING IN THE RETICLE");return;}
+    if(bino.reason){toast(bino.reason);return;}
+    if(!bino.known.has(c.key)){toast("HOLD STEADY — STILL ANALYSING");return;}
+    if(c.kind==="poi"||c.kind==="ship"){toast(`${binoName(c)} — NOTHING TO CATALOGUE`);return;}
+    scanTarget(c.obj);
+  }
+
+  /* ---------- thermal: line-of-sight signatures, contrast against ambient ---------- */
+  function heatOf(c){
+    if(c.kind==="monster")return c.m.cfg.kind==="raider"?{temp:68,label:"ENGINES"}:{temp:c.m.cfg.nocturnal?33:39,label:"BIO"};
+    if(c.kind==="fauna")return {temp:36,label:"FAUNA"};
+    if(c.kind==="ship")return {temp:state.flying?95:48,label:"RANGER"};
+    if(c.kind==="mineral")return {temp:420,label:"IMPACT"};
+    if(c.kind==="poi")return {temp:c.poi.kind==="wreck"?85:c.poi.kind==="station"?40:46,label:c.poi.kind==="wreck"?"REACTOR":"SITE"};
+    return null;
+  }
+  function binoLOS(c,o){
+    const e=bino.los.get(c.key);
+    if(e&&e.until>time)return e.vis;
+    const dv=c.p.subtract(o),dist=dv.length(),dir=dv.scale(1/Math.max(dist,1e-3));
+    const th=dist>12?rayTerrain(o,dir,dist-2):-1;
+    const vis=!(th>0);
+    bino.los.set(c.key,{vis,until:time+0.25+Math.random()*0.15});
+    return vis;
+  }
+  function drawThermalSignatures(ctx,W,H){
+    const o=camera.position,amb=Math.round(env.amb??20);
+    const view=camera.getViewMatrix(true),vp=view.multiply(camera.getProjectionMatrix(true)),port=new BABYLON.Viewport(0,0,W,H);
+    const list=binoCandidates(o,BINO_INTEL.thermalHotRange).filter(c=>c.kind!=="flora"&&(c.kind!=="mineral"||c.obj.metadata?.meteor));
+    if(bino.los.size>600)bino.los.clear();
+    for(const c of list){
+      const h=heatOf(c);if(!h)continue;
+      const dist=V3.Distance(o,c.p);
+      const lim=c.kind==="monster"||c.kind==="fauna"?BINO_INTEL.thermalRange:BINO_INTEL.thermalHotRange;
+      if(dist>lim)continue;
+      const v=V3.TransformCoordinates(c.p,view);if(v.z<1)continue;
+      const q=V3.Project(c.p,BABYLON.Matrix.IdentityReadOnly,vp,port);
+      if(q.x<W*0.06||q.x>W*0.94||q.y<H*0.06||q.y>H*0.94)continue;
+      if(!binoLOS(c,o))continue;
+      const delta=h.temp-amb,k=clamp(Math.abs(delta)/28,0,1)*(1-0.35*dist/lim);
+      if(k<0.1)continue; // blends into the background
+      const hotSide=delta>0;
+      const col=hotSide?(h.temp>=200?"255,244,190":delta>25?"236,170,92":"232,244,222"):"132,178,255";
+      const sz=clamp((c.r*H*0.55)/Math.max(v.z,4),10,58);
+      ctx.save();
+      const rg=ctx.createRadialGradient(q.x,q.y,1,q.x,q.y,sz*0.9);
+      rg.addColorStop(0,`rgba(${col},${(0.25+0.6*k).toFixed(2)})`);rg.addColorStop(1,`rgba(${col},0)`);
+      ctx.fillStyle=rg;ctx.beginPath();ctx.arc(q.x,q.y,sz*0.9,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle=`rgba(${col},${(0.35+0.6*k).toFixed(2)})`;ctx.lineWidth=1;
+      if(k<0.3)ctx.setLineDash([3,3]);
+      ctx.strokeRect(q.x-sz*0.42,q.y-sz*0.42,sz*0.84,sz*0.84);
+      ctx.setLineDash([]);
+      ctx.font="500 9px 'IBM Plex Mono',monospace";ctx.fillStyle=`rgba(${col},${(0.5+0.5*k).toFixed(2)})`;ctx.textAlign="center";
+      const name=bino.known.has(c.key)?binoName(c):h.label;
+      ctx.fillText(`${h.temp}°C Δ${delta>0?"+":""}${Math.round(delta)} ${name}`,q.x,q.y-sz*0.42-5);
+      ctx.restore();
+    }
+    ctx.save();ctx.font="500 10px 'IBM Plex Mono',monospace";ctx.fillStyle="rgba(214,228,208,0.85)";ctx.textAlign="left";
+    ctx.fillText(`AMBIENT ${amb}°C · RANGE 650 M · SEES THROUGH FOG`,W/2-Math.min(340,W*0.26),H*0.855-18);ctx.restore();
+  }
+
+  /* ---------- intel card + identify ring ---------- */
+  function drawBinoIntel(ctx,W,H,G,GD){
+    const cx=W/2,cy=H/2,c=bino.focus;
+    const R=binoRanges();
+    // conditions line (bottom-left above MODE)
+    ctx.save();ctx.font="500 9.5px 'IBM Plex Mono',monospace";ctx.textAlign="left";ctx.fillStyle=GD;
+    const vis=gear.binoMode===2?"":gear.binoMode===1?`NV RANGE ${Math.round(R.nv)} M${R.glare?" · GLARE":""}`:`VISIBILITY ${R.optic>=1000?(R.optic/1000).toFixed(1)+" KM":Math.round(R.optic)+" M"}${R.night>0.45?" · DARK":""}${R.fog>1.6?" · WEATHER":""}`;
+    if(vis)ctx.fillText(vis,cx-Math.min(340,W*0.26),H*0.855-18);
+    ctx.restore();
+    if(!c)return;
+    const known=bino.known.has(c.key),blocked=bino.reason;
+    // analysing ring around the reticle
+    if(!known&&!blocked){
+      const k=clamp(bino.dwell/BINO_INTEL.dwell,0,1);
+      ctx.save();ctx.strokeStyle=G;ctx.lineWidth=2;ctx.beginPath();ctx.arc(cx,cy,20,-Math.PI/2,-Math.PI/2+k*Math.PI*2);ctx.stroke();ctx.restore();
+    }else if(known){
+      ctx.save();ctx.strokeStyle=G;ctx.lineWidth=1.2;const s=16;
+      [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([a,b])=>{ctx.beginPath();ctx.moveTo(cx+a*s,cy+b*(s-6));ctx.lineTo(cx+a*s,cy+b*s);ctx.lineTo(cx+a*(s-6),cy+b*s);ctx.stroke();});
+      ctx.restore();
+    }
+    // card
+    const x=cx+Math.min(70,W*0.06),y=cy+Math.min(60,H*0.07),w=Math.min(270,W*0.3);
+    const lines=[];
+    const dist=`${c.t>=1000?(c.t/1000).toFixed(2)+" KM":Math.round(c.t)+" M"}`;
+    if(blocked){lines.push(["SIGNAL",blocked,true]);lines.push(["RANGE",dist]);}
+    else if(!known){lines.push(["TARGET","ANALYSING…"]);lines.push(["RANGE",dist]);}
+    else{
+      lines.push(["TARGET",binoName(c)]);
+      if(c.kind==="monster"){
+        const th=threatOf(c.m);lines.push(["THREAT",`${th.label}${c.m.cfg.nocturnal?" · NOCTURNAL":""}`,th.lvl>=3]);
+        lines.push(["HEALTH",`${"█".repeat(Math.round(clamp(c.m.hp/c.m.maxHp,0,1)*8)).padEnd(8,"░")} ${Math.round(clamp(c.m.hp/c.m.maxHp,0,1)*100)}%`]);
+      }else if(c.kind==="poi"){
+        lines.push(["TYPE",`${POI_KINDS[c.poi.kind]?.label||c.poi.kind.toUpperCase()}${isLooted(c.poi)?" · SEARCHED":" · UNSEARCHED"}`]);
+      }else if(c.kind==="flora"||c.kind==="fauna"||c.kind==="mineral"){
+        lines.push(["LOG",state.scanned.has(c.obj.uniqueId)?"CATALOGUED":`NOT CATALOGUED · ${IS_TOUCH?"SCAN":"[E]"} TO SCAN`,!state.scanned.has(c.obj.uniqueId)]);
+      }
+      lines.push(["RANGE",dist]);
+    }
+    lines.push(["",IS_TOUCH?"GPS · MARK":"[LMB] GPS · [RMB] MARK"]);
+    const lh=14,hgt=lines.length*lh+12;
+    ctx.save();
+    ctx.fillStyle="rgba(8,18,10,0.42)";ctx.fillRect(x,y,w,hgt);
+    ctx.strokeStyle=GD;ctx.lineWidth=1;ctx.strokeRect(x,y,w,hgt);
+    ctx.font="500 9.5px 'IBM Plex Mono',monospace";ctx.textAlign="left";
+    lines.forEach(([k,v,warn],i)=>{
+      const ly=y+16+i*lh;
+      ctx.fillStyle=GD;ctx.fillText(k,x+8,ly);
+      ctx.fillStyle=warn?"#e3b36e":G;ctx.fillText(String(v).slice(0,34),x+(k?66:8),ly);
+    });
+    ctx.restore();
+  }
+  // thermal optics cut through fog (runs after the sky / fog update each frame)
+  function binoAfterSky(){
+    if(binoActive()&&gear.binoMode===2)scene.fogDensity*=0.2;
+    const shell=$("game-shell");
+    shell.classList.toggle("bino-glare",binoActive()&&gear.binoMode===1&&(env.night||0)<0.3);
+  }
+  // mouse: LMB = GPS, RMB = map marker while looking through the binoculars (never fires the weapon)
+  ["mousedown","pointerdown"].forEach(type=>canvas.addEventListener(type,e=>{
+    if(!binoActive()||state.paused||panelOpen()||e.pointerType==="touch")return;
+    if(!(pointerLocked()||lockFailed))return; // the first click still captures the mouse
+    e.stopImmediatePropagation();
+    if(type!=="mousedown")return;
+    if(e.button===0)binoGps();else if(e.button===2)binoMark();
+  },true));
+  // touch: BINO button on foot + control bar while looking
+  function buildBinoTouch(){
+    if(!IS_TOUCH||$("tBinoBar"))return;
+    const cl=document.querySelector("#touchUI .t-cluster");
+    if(!cl)return;
+    {
+      const b=document.createElement("button");b.type="button";b.className="t-btn t-bino";b.dataset.mode="foot";b.innerHTML="<b>BINO</b>";
+      b.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();toggleBinoculars();});
+      cl.appendChild(b);
+    }
+    const bar=document.createElement("div");bar.className="t-bino-bar";bar.id="tBinoBar";
+    const items=[["+",()=>cycleBinoZoom(1)],["−",()=>cycleBinoZoom(-1)],["NV",()=>toggleBinoMode(1)],["THM",()=>toggleBinoMode(2)],["SCAN",binoScan],["GPS",binoGps],["MARK",binoMark],["✕",()=>toggleBinoculars(false)]];
+    items.forEach(([l,f])=>{const b=document.createElement("button");b.type="button";b.textContent=l;b.addEventListener("pointerdown",e=>{e.preventDefault();e.stopPropagation();b.classList.add("down");f();});["pointerup","pointercancel","pointerleave"].forEach(t=>b.addEventListener(t,()=>b.classList.remove("down")));bar.appendChild(b);});
+    $("touchUI").appendChild(bar);
+  }
+  if(location.search.includes("debug"))setTimeout(()=>{if(window.__echo)Object.assign(window.__echo,{gear,bino,binoPick,binoCandidates,binoActive,binoScan,binoGps,binoMark,binoRanges,aimDir,aimOrigin,markersOf,getFauna:()=>fauna,getResources:()=>resources,camera:()=>camera});},0);
+  function updateBinoTouch(){
+    if(!IS_TOUCH)return;
+    if(!$("tBinoBar"))buildBinoTouch();
+    $("game-shell").classList.toggle("bino-touch",binoActive());
+    const bar=$("tBinoBar");if(!bar)return;
+    const kids=bar.children;
+    kids[2].classList.toggle("on",gear.binoMode===1);kids[3].classList.toggle("on",gear.binoMode===2);
   }
 
   function hitMarker(){

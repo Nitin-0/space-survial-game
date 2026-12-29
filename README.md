@@ -1,135 +1,249 @@
 # ECHOVERSE — Space Survival & Flight Exploration
 
-A browser-based 3D sci-fi survival, planetary exploration, and spaceflight game built with **Babylon.js**, HTML, CSS, and vanilla JavaScript.
+A browser-based 3D sci-fi survival, planetary exploration and spaceflight game built with **Babylon.js**, HTML, CSS and vanilla JavaScript. It plays on desktop (keyboard and mouse) and on phones (touch controls, landscape).
 
 ## Run locally
 
-Run through a local HTTP server (required for CDN models/textures):
+The game must be served over HTTP, because it loads models and textures from CDNs:
 
 ```bash
-python -m http.server 8000
+python3 -m http.server 8000
 ```
 
-Then open `http://localhost:8000`.
+Then open `http://localhost:8000`. Add `?touch` to force the phone controls on a desktop, or `?debug` to expose `window.__echo` for testing.
 
 ## Features
 
-- **3 Massive Playable Planets (`2200×2200` each)** with distinct biomes, gravity, atmosphere, mountain ranges, and cached CC0 Quaternius 3D nature assets:
-  - **LYSARA-4** — Temperate fungal highlands (`0.82 G`, `O₂ / N₂`, `CLEAR`), canopy trees, cyan ferrite formations.
-  - **IGNIS-7** — Volcanic basalt caldera (`1.14 G`, `CO₂ / SO₂`, `ASHFALL`), dead ironwood, pulsing lava basins, amber pyrite clusters.
-  - **GLACIES-2** — Frozen glacial tundra (`0.68 G`, `N₂ / Ar`, `FROST`), frosted snow pines, frozen ice lakes, cryo quartz.
-- **Region Map**: every planet is split into plains, rolling hills, cliff-edged plateaus (terraced mesas on IGNIS), ridged mountain ranges and winding valleys. On IGNIS the valleys fill with lava, on GLACIES they freeze into walkable ice rivers. The current region shows on the planet card and cockpit radar, with a toast when you walk into a new one. Cliffs are too steep to walk up; ramps on some plateau edges let you climb.
-- **Grouped Surface Props**: forests with one dominant species, undergrowth and deadfall; boulder fields with a few giants; mineral veins beside rock fields; grazer herds on open ground; and grass, flowers and pebbles near the player. Each model is drawn with thin instances (one draw call per sub-mesh, only instances within view range are uploaded). Tree trunks and large boulders are solid. Placement is seeded, so every visit to a planet looks the same. Tuning lives in `REGION_PROFILES` and `PROP_SETS` in `src/game.js`.
-- **Seamless Surface → Low Orbit → Deep Space Transition**: Climb vertically (`Space`) to peel away the atmospheric gradient sky dome and enter the pitch-black **Milky Way** cosmos (`2k_stars_milky_way.jpg`), 360 twinkling stars, a blazing textured **Sun** (`2k_sun.jpg`) with layered corona shells, tumbling orbital asteroids, and distant star-like neighboring planets.
-- **Animated 3D Explorer Character**: Loaded from `Soldier.glb` (Mixamo Vanguard via Three.js examples) with `Idle`, `Walk`, and `Run` skeletal animations and an offline capsule fallback.
-- **Locked Chase Camera**: Zero-lag trailing camera locked to the character on foot and to the ship's heading in flight, with low-sensitivity mouse drag look and scroll-wheel zoom.
-- **Advanced Spaceship Physics & Weapons (`Ranger Surveyor`)**:
-  - 3D momentum, inertia, atmospheric/vacuum drag, auto-banking turns, and planet-specific gravity.
-  - Afterburner **Boost** capacitor (`Shift + W`) with FOV speed rush and dynamic exhaust flares.
-  - Twin **Plasma Cannons** (`LMB`): alternating barrels converge on the reticle, bolts inherit ship velocity (`380 m/s`), **`TAB`** cycles/hard-locks hostile ships (raiders prioritized), holding **`RMB`** auto-locks and smoothly steers the ship onto the target's lead pip, hard-locked guns auto-track anywhere inside the ~35° gimbal cone, an edge-of-screen chevron tracks off-screen targets, and a **heat** arc around the reticle locks the guns out on overheat. Bolts splash on terrain and can mine mineral deposits from the air.
-  - **Cockpit view**: slim canopy, frosted-glass dashboard (systems, radar, weapons / nav) and a projected HUD with a conformal pitch ladder, heading tape, flight-path marker and speed / altitude readouts; the view banks with the ship.
-  - 4 Flight Camera views (`V`): **`CHASE`**, **`COCKPIT`**, **`NOSE`**, and **`WIDE`**.
-  - Stabilizer toggle (`L`): **`STAB`** (auto-level) vs **`FREE`** stunt flight.
-- **Realistic 2-Stage Landing Mechanism**:
-  - 4 articulated hydraulic landing struts with spring-damper suspension compression.
-  - 4 belly VTOL / retro-thruster cones and expanding planet-tinted ground dust rings.
-  - Slope-aligned holographic landing pad (green = safe, amber = caution, cyan = autoland).
-  - Airborne **`F`** engages flared **`AUTOLAND`** (press **`F`** again to abort); **`B`** toggles landing gear manually.
-- **Interplanetary Travel & Full GPS / Maps System**:
-  - **Live GPS Bar** showing bearing arrow, distance, target (`WAYPOINT`, `RANGER SHIP`, or planet), and heading.
-  - **Heading-Up Circular Radar** inside `RADAR / SCAN ARRAY` with sweep line, terrain elevation, entity blips, and dashed GPS guide line.
-  - **Interactive `SURFACE MAP`** (`M` toggles, or click the radar): wheel to zoom (1–7×), drag to pan, **FIT** / **FOLLOW**; sharp hillshaded terrain charted in the background; a region overlay with named regions; **fog of war** that clears as you walk or fly (wider at altitude); a breadcrumb trail; a scale bar; and layer toggles (regions, sites, minerals, life, trail, markers, grid).
-  - Click to set a GPS waypoint (snaps to a site, marker or the ship); **right-click** drops up to 12 named markers, which also show on the radar. The sidebar shows the cursor's coordinates, region, elevation and bearing, survey progress (charted % and sites found), and a list of known sites with distance and searched status (click one to GPS to it). Plus **`GPS → SHIP`**, **`TRAVEL`** and **`CLEAR`**.
-  - **Animated `SYSTEM MAP`** showing all 3 orbiting planets, deep-space distances, dashed GPS route lines, **`SET GPS`**, and instant **`WARP`**.
-  - **Timed Pulse Drive** (`H` or click a sky beacon) to soar across deep space toward distant planet stars with live `KM` and `ETA` countdown.
+### Star systems & worlds
 
-- **Ranger Hull, Crashes & Repair**: hard impacts (speed *into* the ground), station collisions and raider fire wear down shields, then hull. At 0% the Ranger tumbles out of the sky and crashes on whichever planet you are over; you are thrown clear and the smoking hull stays put until it is repaired to 35% with **Repair Kits** or a **Field Patch** (2 Hull Plating + 3 Ferrite Dust) from the ship panel (`K`).
-- **Fuel**: thrust, boost, lift and the pulse drive burn fuel; the pulse drive needs 10%, a system-map warp costs 25%. With empty tanks the main engines cut out and the hull sinks (reserve thrusters still auto-land). Load **Fuel Cells** at the ship (`K`).
-- **Points of Interest & Looting** (`G` to search, `TAKE` / `TAKE ALL`): 7 crashed ships on every planet (some smoking, some guarded by Derelict Sentinels), 3 cargo pods, and on **LYSARA-4 only** 4 abandoned facilities with refilling **fuel depots**. 3 derelict **orbital stations** float in space above each world: fly within ~95 m below 420 km/h and press `G` to dock and salvage (their defence grid launches raiders). Looted sites stay looted per planet.
-- **Cargo Drops**: every 1–2.5 minutes a burning cargo pod falls from orbit a few hundred metres away (impact blast, then a lootable pod with the rarest supplies: Quantum Cores, Weapon Mods, Fuel Cells, Repair Kits).
-- **More Aliens & Space Combat**: each world adds a charger (wind-up + straight-line charge), an acid spitter (keeps range, lobs ballistic globs) and wasp swarms, plus plasma-bursting Derelict Sentinels at wrecks/facilities. In orbit and deep space **Void Raiders** and **Corsair Gunships** make strafing runs with leading cannon fire.
-- **Space Alert**: a persistent alert banner whenever you are in deep space (hostile count / nearest, hull, shield, fuel, stations on the scanner).
-- **Exploration Scanner** (`N`): a bearing strip with unique icons and distances for wrecks, cargo pods, facilities, fuel depots, stations, minerals and hostile ships, plus a nearest-contacts list. Distant signals show as *UNKNOWN* until you close in; identified sites are added to the radar and surface map. The battery drains while scanning and **only recharges docked inside the Ranger** (boarding docks it; `N` aboard undocks it for active scanning in flight).
-- Tuning lives in `SHIP_SYS`, `SCANNER`, `LOOT_TABLES`, `RAIDERS`, `SENTINEL` and `EXTRA_SPECIES` in `src/game.js`.
+Three star systems, each with three playable `2200×2200` planets. Each planet has its own biome, gravity, atmosphere, climate, weather and creatures.
 
-- **Inventory:** 24-slot exosuit storage with per-item stack sizes (e.g. Ferrite 50, Repair Kit 3), categories, rarity tiers, a slot grid with a detail pane (use / drop / store), and a 40-slot **Ranger cargo hold** reachable at the ship. Overflow goes to the hold while you're at the ship; otherwise it stays behind (loot stays in the container, pickups stay on the ground). The hold is not halved when the exosuit fails. Ship repairs and refuelling draw from both the suit and the hold.
+| System | Star | Worlds |
+|---|---|---|
+| **LYSARA** (start, Sector 07) | G2V yellow star | **LYSARA-4**: temperate fungal highlands (`0.82 G`, `O₂ / N₂`) · **IGNIS-7**: volcanic basalt caldera with lava basins (`1.14 G`, `CO₂ / SO₂`) · **GLACIES-2**: frozen glacial tundra with ice lakes (`0.68 G`, `N₂ / Ar`) |
+| **VEYRA** (Sector 12, 42 LY) | M1V red dwarf | **SAHAR-3**: arid canyon badlands (`0.94 G`, `CO₂ / N₂`) · **KORA-9**: toxic, acid, high-gravity plains (`1.36 G`, `SO₂ / Cl₂`) · **VESPA-1**: barren cratered moon with no air (`0.38 G`, trace Ar) |
+| **NYX** (Sector 19, 85 LY) | B3V blue giant | **AETHER-6**: glowing violet highlands (`0.74 G`, `N₂ / Xe`) · **BOREAS-5**: ringed cryo-storm world (`0.86 G`, `N₂ / CH₄`) · **OBSIDIAN-8**: obsidian-glass storm world (`1.24 G`, `N₂ / SO₂`) |
 
-- **Day & Night**: a 12-minute local day (1× / 2× / 4×) with sunrise and sunset colours. The sun and moon cross the sky and cast real-time shadows. Night brings stars, the Milky Way and moonlight; flora and crystals glow and night-only predators hunt (Lumen Stalker, Ember Wraith, Rime Prowler). Each planet has its own time zone. **Solar power** follows sunlight and storm cover, and drives the scanner-dock charge rate and shield regeneration.
-- **Planetary Weather**: each world cycles through its own weather, with ~25 s warnings before hazardous fronts:
-  - *LYSARA-4*: clear, lightning storms, acid rain, toxic fog, heavy rain and meteor showers.
-  - *IGNIS-7*: volcanic eruptions (vent plumes and lava bombs), lava explosions, ashfall storms, heat waves, toxic sulfur fog and meteor showers.
-  - *GLACIES-2*: whiteout blizzards, heavy snowfall, ice storms, freezing fog, gale-force icy winds and aurora borealis.
-- **Meteors**: showers and the odd stray meteor streak across the sky. Impacts blast a crater and leave a **Meteoric Iridium** deposit plus loose **Meteor Fragments** (craft them into Quantum Cores).
-- **Environmental Survival**: an ambient temperature (time of day, weather, wind chill) sets the suit's thermal load. Once the reserve is gone, **body temperature** drifts toward ambient and causes hypothermia or heatstroke. Hazards include acid rain, toxic gas, ice shards, lightning strikes, lava bombs and meteor impacts, plus wind that pushes you. Protection comes from the suit (30%), a **Hazard Filter** (`Y`, 150 s) and **shelter**: the Ranger cabin, under the Ranger, facility domes and wreck hulls. Emergency warnings show the countdown, damage rate and shelter status.
-- **Settings** (pause menu or `O`): toggles for dynamic day/night, dynamic weather, weather effects, environmental damage and shadows; weather intensity Low / Normal / Extreme; time speed 1× / 2× / 4×; and a **live weather preview** for all three planets. Settings are saved in the browser.
-- **Descent**: hold `C` (or `Ctrl`) to descend as fast as `Space` climbs. `R` engages **auto-descent** from orbit down to a 40 m hover, with re-entry flames. `F` auto-landing now drops quickly from orbit before its gentle final flare.
+- **Regions**: every planet is split into plains, rolling hills, cliff-edged plateaus, ridged mountain ranges and winding valleys. Valleys fill with lava on volcanic worlds and freeze into walkable ice rivers on frozen ones. Cliffs are too steep to climb, but some plateau edges have ramps.
+- **Grouped surface props**: forests with one main species, boulder fields with a few giants, mineral veins beside rock fields, grazer herds on open ground, and grass and flowers near the player. Props use thin instances, and placement is seeded, so a planet looks the same on every visit. Tuning lives in `REGION_PROFILES` and `PROP_SETS`.
+- **Surface → orbit → deep space**: climbing with `Space` fades out the sky and reveals the Milky Way, 360 twinkling stars, a textured sun with a corona, orbital asteroids and the neighbouring planets. The flat terrain blends into a curved planet globe as you climb. Deep space starts at **220 m** altitude.
+
+### Explorer & combat
+
+- **Animated explorer** (`Soldier.glb`) with idle, walk and run animations, plus an offline capsule fallback.
+- **Camera**: click the game to capture the mouse for free look; it falls back to drag-look if pointer lock is refused. Use the scroll wheel to zoom and `Q` to switch between first and third person.
+- **Weapons**: Pulse Rifle, Plasma Launcher, Rail Lance and the scoped **Longshot**. Holding `RMB` aims down sights; the scope has `3×`/`5×`/`8×` zoom. Firing uses ammo, and reloading uses Energy Cells.
+- **Creatures**: each world has its own fauna plus a charger, an acid spitter and wasp swarms. Derelict Sentinels guard wrecks and facilities. Night-only predators hunt on the Lysara worlds (Lumen Stalker, Ember Wraith, Rime Prowler).
+
+### Tactical gear
+
+Gear runs on batteries that recharge aboard or near the Ranger.
+
+- **Torch** (`L` or `P` on foot).
+- **Ship headlights** (`P` in flight).
+- **Binoculars** (`B` on foot): 2× / 4× / 8× / 12× zoom with the scroll wheel, `N` night vision, `H` thermal vision, and `B` or `Esc` to put them away. Your weapon stays holstered while you look through them.
+  - **Scouting**: hold the reticle on something for about a second to identify it. Unknown scanner sites are identified and added to the radar and map. Creatures show their name, threat level and health. Flora, fauna and minerals can be catalogued from range with `E`.
+  - **Marking**: `LMB` sets a GPS waypoint at the point you are looking at, and `RMB` drops a map marker there. Both are named after the target once it is identified.
+  - **Optics** lose range in fog, dust storms, snow and at night. Night-only predators are nearly invisible to them in the dark.
+  - **Night vision** sees about 1.6 km in the dark but glares out in daylight (about 300 m).
+  - **Thermal** shows heat signatures in line of sight out to 650 m (900 m for hot sites), and sees through fog. Each signature is labelled with its temperature and its difference (Δ) from the planet's ambient temperature, so warm bodies stand out on cold worlds and fade on hot ones. Meteor impacts, wreck reactors, cargo, the Ranger and raider engines are also hot spots. Thermal cannot identify plants or minerals.
+
+### Ranger Surveyor (spaceship)
+
+- **Flight physics**: momentum and inertia, atmospheric drag that thins in vacuum, auto-banking turns and per-planet gravity. **Boost** (`Shift + W`) has its own capacitor and widens the field of view.
+- **Twin plasma cannons** (`LMB`):
+  - The barrels alternate and converge on the reticle, and bolts inherit the ship's velocity.
+  - `Tab` cycles hard locks on targets, prioritising raiders.
+  - Holding `RMB` auto-locks and steers onto the target's lead pip.
+  - A heat arc locks the guns out when they overheat.
+  - Bolts can mine mineral deposits from the air.
+- **Cockpit view**: canopy, frosted-glass dashboard and a projected HUD with a pitch ladder, heading tape and flight-path marker. `V` cycles the cameras: `CHASE`, `COCKPIT`, `NOSE` and `WIDE`. `L` switches between the auto-level stabiliser (`STAB`) and free stunt flight (`FREE`).
+- **Landing**:
+  - Hydraulic struts with suspension, retro-thrusters, ground dust rings and a slope-aligned holographic landing pad.
+  - Airborne `F` engages **autoland**.
+  - `C` / `Ctrl` descends as fast as `Space` climbs.
+  - `R` engages **auto-descent** from orbit down to a 40 m hover, with re-entry flames.
+- **Hull, crashes and repair**: hard impacts, collisions and raider fire wear down the shields, then the hull. At 0% the Ranger crashes; repair it to 35% with Repair Kits or a Field Patch from the ship panel (`K`).
+- **Fuel**:
+  - Thrust, boost, lift, the pulse drive and travel all burn fuel.
+  - The pulse drive needs 6%.
+  - A system-map warp costs 12%.
+  - A hyperjump costs 25% plus 1 Quantum Core.
+  - An interstellar cruise costs about 0.2% per light-year.
+  - With empty tanks the main engines cut out (reserve thrusters still autoland).
+  - Load Fuel Cells from the ship panel (`K`).
+
+### Travel & navigation
+
+- **Inside a system**:
+  - **Pulse drive** (`H`, or click a planet beacon in the sky): flies you to a neighbouring planet with a live km and ETA countdown, usually 10–20 s.
+  - **System map warp**: instant, costs 12% fuel.
+- **Interstellar cruise** (`M` → `GALAXY MAP` → **FLY THERE**, only from deep space in the Ranger):
+  - You fly the trip yourself. Keep the nose on the ✦ target-star marker, because progress only counts while you're on course.
+  - Controls:
+    - `W` / `S`: throttle.
+    - `Shift`: overdrive (1.75× speed, 1.8× fuel per LY).
+    - `X`: brake.
+    - `H`: abort, which brings you straight back to the system you left.
+  - Trip times at full throttle, with fuel:
+    - Lysara → Veyra: about 2 min, 9%.
+    - Veyra ↔ Nyx: about 3 min, 12%.
+    - Lysara → Nyx: about 4 min, 17%.
+  - On the way: speed streaks, the home system shrinking behind you, and the target star and its worlds growing ahead.
+  - Every 20–30 s you meet one of:
+    - **asteroid fields**: steer around or slow down; hits damage the hull;
+    - **nebulae**: recharge shields;
+    - **derelicts**: fly within 60 m to salvage;
+    - **raider ambushes**.
+  - You arrive in orbit above the new system's first world, clear of its stations. Landing and auto-descent are locked until you arrive or abort.
+- **Hyperjump** (Galaxy Map → **HYPERJUMP**, only from deep space): a 4 s charge-up (`X` or `H` cancels, and leaving deep space aborts it), then a hyperspace tunnel to the new system. Costs 25% fuel and 1 Quantum Core.
+- **GPS & radar**: a live GPS bar (bearing, distance, target, heading) and a heading-up radar with a sweep line, terrain and blips.
+- **Interstellar GPS**: on the Galaxy Map, tap any world to lock GPS on it, even one in another star system (tap it again to clear).
+  - The GPS bar and the cockpit show the world, its system and the distance in light-years, with a bearing arrow toward that star.
+  - In flight, a ◎ marker (clamped to the screen edge when it's off-screen) and a glowing star in the sky show which way to fly. The star is faint near the ground and bright in deep space.
+  - The Galaxy Map rings the target system.
+  - Cruising or hyperjumping to that system drops you in orbit over the GPS world instead of the first planet. The GPS target stays set while you move between worlds of your home system.
+- **Surface map** (`M`, or click the radar):
+  - Zoom 1–7× with the wheel or the +/– buttons; drag to pan; **FIT** / **FOLLOW** modes.
+  - Hillshaded terrain, named regions, and fog of war that clears as you explore (wider at altitude).
+  - A breadcrumb trail, a scale bar and layer toggles.
+  - Click to set GPS. Right-click (long-press on phones) to drop up to 12 named markers.
+  - The sidebar shows cursor info, survey progress and known sites.
+- **System map**: the current system's planets, distances, charted %, GPS routes and warp. **Galaxy map**: all three stars with distances, cruise and hyperjump costs, and whether you're ready to travel.
+
+### Expedition systems
+
+- **Points of interest & looting** (`G` to search; `TAKE` / `TAKE ALL`):
+  - On every planet: 7 crashed ships, some smoking and some guarded, plus 3 cargo pods.
+  - On **LYSARA-4** only: 4 abandoned facilities with refilling **fuel depots**.
+  - Above each world: 3 derelict **orbital stations**. Fly within ~95 m below 420 km/h and press `G` to dock and salvage; their defence grid launches raiders. Looted sites stay looted.
+- **Cargo drops**: every 1–2.5 minutes a burning cargo pod falls from orbit nearby. It carries the rarest supplies: Quantum Cores, Weapon Mods, Fuel Cells and Repair Kits.
+- **Space combat**: Void Raiders and Corsair Gunships make strafing runs with leading cannon fire in orbit and deep space.
+- **Space alert**: a banner in deep space showing hostile count and nearest hostile, hull, shield, fuel and nearby stations.
+- **Exploration scanner** (`N`):
+  - A bearing strip with icons and distances for sites, minerals and hostiles, plus a list of the nearest contacts.
+  - Distant signals show as *UNKNOWN* until you close in.
+  - The battery only recharges while the scanner is docked in the Ranger.
+- **Inventory** (`I`):
+  - 24-slot exosuit storage with stack sizes, categories, rarity tiers and a detail pane (use / drop / store).
+  - A 40-slot **Ranger cargo hold**, reachable at the ship.
+  - Overflow goes to the hold while you're at the ship; otherwise it stays behind.
+  - Repairs and refuelling draw from both the suit and the hold.
+- **Crafting** (`C` on foot), including Quantum Cores made from Meteor Fragments.
+
+### Environment & survival
+
+- **Day & night**:
+  - A 12-minute local day (1× / 2× / 4×), and each planet has its own time zone.
+  - The sun and moon cast real-time shadows.
+  - Night brings stars, moonlight and glowing flora.
+  - **Solar power** follows sunlight and storm cover, and drives scanner charging and shield regeneration.
+- **Planetary weather**: every world cycles through its own weather, with about 25 s warning before hazardous fronts:
+  - **Lysara worlds**:
+    - LYSARA-4: lightning storms, acid rain, toxic fog, heavy rain.
+    - IGNIS-7: volcanic eruptions with lava bombs, lava explosions, ashfall, heat waves, sulfur fog.
+    - GLACIES-2: whiteout blizzards, snowfall, ice storms, freezing fog, icy gales, aurora.
+  - **Veyra worlds**:
+    - SAHAR-3: dust storms, heat waves.
+    - KORA-9: sulfur haze, acid rain, toxic fog.
+    - VESPA-1: vacuum calm.
+  - **Nyx worlds**:
+    - AETHER-6: amethyst aurora, spore mist.
+    - BOREAS-5: whiteouts, cryo aurora, ice storms.
+    - OBSIDIAN-8: plasma storms, ashfall.
+  - Several worlds also get meteor showers.
+- **Meteors**: impacts blast a crater and leave a **Meteoric Iridium** deposit plus loose **Meteor Fragments**.
+- **Survival**:
+  - Ambient temperature (time of day, weather, wind chill) sets the suit's thermal load. Once the reserve is gone, **body temperature** drifts toward hypothermia or heatstroke.
+  - Hazards include acid, toxic gas, ice shards, lightning, lava bombs, meteor impacts and wind push.
+  - Protection comes from the suit, a **Hazard Filter** (`Y`, 150 s) and shelter (the Ranger cabin, under the Ranger, facility domes and wreck hulls).
+- **Settings** (pause menu or `O`), saved in the browser:
+  - Toggles for day/night, dynamic weather, weather effects, environmental damage and shadows.
+  - Weather intensity and time speed.
+  - A live weather preview for the worlds of the current system.
+
+Tuning constants live in `SHIP_SYS`, `CRUISE`, `SCANNER`, `LOOT_TABLES`, `RAIDERS`, `SENTINEL`, `EXTRA_SPECIES`, `PLANET_CLIMATE` and `WEATHER` in `src/game.js`.
 
 ## Controls
 
-### On Foot
+### On foot
 | Input | Action |
 |---|---|
 | Click the game | Capture the mouse (`Esc` releases it and pauses) |
-| Mouse / Scroll | Look around / Camera zoom (scope zoom `3×`/`5×`/`8×` while scoped) |
+| Mouse / Scroll | Look around / camera zoom (scope or binocular zoom when active) |
 | `WASD` / Arrow keys | Move |
 | `Shift` | Sprint |
 | `Space` | Jump |
-| `E` | Scan nearby specimen |
-| `Q` | Toggle first / third person view |
-| `G` | Collect mineral / harvest flora · search a wreck, cargo pod, facility or fuel depot |
-| `N` | Exploration scanner on / off (battery recharges only in the Ranger) |
-| `K` | Ranger systems: refuel, repair, scanner dock |
 | `LMB` / `T` | Fire equipped weapon |
-| `RMB` (hold) | Aim down sights: tighter spread, zoom, slower walk (Longshot: full scope) |
-| `1` / `2` / `3` / `4` | Switch weapon (`Pulse Rifle`, `Plasma Launcher`, `Rail Lance`, `Longshot` scoped marksman) |
-| `R` | Reload weapon (consumes `Energy Cells`) |
-| `Z` / `X` / `V` | Use `Med Injector` / `O₂ Canister` / `Thermal Gel` (on foot) |
-| `U` | Hide / restore HUD (minimal vitals & ammo strip) |
-| `Y` | Use a Hazard Filter (acid / toxic gas protection) |
-| `O` | Settings (environment, weather, time speed) |
-| `F` | Board Ranger Surveyor |
-| `I` / `C` / `J` / `M` | Inventory (toggle) / Crafting / Discovery Log / Maps (toggle) |
-| `Esc` | Pause |
+| `RMB` (hold) | Aim down sights (Longshot: full scope) |
+| `1` / `2` / `3` / `4` | Pulse Rifle / Plasma Launcher / Rail Lance / Longshot |
+| `R` | Reload (uses Energy Cells) |
+| `E` | Scan nearby specimen |
+| `G` | Collect mineral / harvest flora · search a wreck, cargo pod, facility or fuel depot |
+| `Q` | First / third person |
+| `L` / `P` | Torch on / off |
+| `B` | Binoculars (`N` night vision, `H` thermal, wheel zoom, `E` remote scan, `LMB` GPS, `RMB` map marker) |
+| `N` | Exploration scanner on / off |
+| `Z` / `X` / `V` | Med Injector / O₂ Canister / Thermal Gel |
+| `Y` | Hazard Filter |
+| `K` | Ranger systems: refuel, repair, scanner dock |
+| `F` | Board the Ranger |
+| `I` / `C` / `J` / `M` | Inventory / Crafting / Discovery Log / Maps |
+| `O` | Settings |
+| `U` | Hide / restore HUD |
+| `Esc` | Close the open panel, settings or menu (one layer per press); otherwise pause / resume |
 
-### Spaceship Flight
+### Spaceship flight
 | Input | Action |
 |---|---|
 | `W` / `S` | Forward / reverse thrust |
 | `Shift + W` | Afterburner boost |
-| `X` | Airbrake & hover stabilizer |
+| `X` | Airbrake & hover stabiliser |
 | `A` / `D` (`←` / `→`) | Yaw & bank turn |
 | `↑` / `↓` | Pitch nose up / down |
-| `Q` / `E` | Roll / barrel roll |
-| `Space` / `C` (or `Ctrl`) | VTOL climb / descend (climb above `ALT 220 M` for deep space) |
-| `R` | Auto-descent: drop from orbit to a 40 m hover (`R` again or `Space`/`C` cancels) |
-| `B` | Toggle landing gear |
-| `LMB` (hold) / `T` | Fire twin plasma cannons |
-| Mouse | Free-look (eases back behind the ship when the mouse rests) |
-| `V` | Cycle camera (`CHASE`, `COCKPIT`, `NOSE`, `WIDE`) |
-| `L` | Toggle auto-level stabilizer (`STAB` / `FREE`) |
-| `H` | Engage / cancel Pulse Drive to locked GPS planet |
-| `F` | Auto-land (airborne) / abort / disembark (landed) |
-| `G` | Dock with a nearby derelict station and salvage it |
-| `N` | Dock (charge) / undock (scan) the exploration scanner |
+| `Q` / `E` | Roll |
+| `Space` / `C` (or `Ctrl`) | Climb / descend (climb above 220 m for deep space) |
+| `R` | Auto-descent to a 40 m hover (`R` again or `Space`/`C` cancels) |
+| `F` | Autoland (airborne) / abort / disembark (landed) |
+| `B` | Landing gear |
+| `LMB` (hold) / `T` | Twin plasma cannons |
+| `RMB` (hold) / `Tab` / `Z` | Auto-track target / cycle hard lock / clear lock |
+| `V` | Camera: `CHASE`, `COCKPIT`, `NOSE`, `WIDE` |
+| `L` | Auto-level stabiliser (`STAB` / `FREE`) |
+| `P` | Headlights |
+| `H` | Pulse drive to the locked planet · abort an interstellar cruise · cancel a hyperjump charge |
+| `G` | Dock with a nearby derelict station |
+| `N` | Dock (charge) / undock (scan) the scanner |
 | `K` | Ranger systems panel |
+| `M` | Maps (Galaxy Map tab for cruise and hyperjump) |
+
+### Interstellar cruise
+| Input | Action |
+|---|---|
+| Steer (`A`/`D`, `↑`/`↓`, `Space`/`C`) | Keep the nose on the ✦ target star |
+| `W` / `S` | Throttle up / down |
+| `Shift` | Overdrive |
+| `X` | Brake |
+| `H` | Abort, returning you to the system you left |
 
 ## Mobile / Touch
 
-The game is fully playable on phones in landscape. It was tuned for a 6.78" 2780×1264 screen like the Realme GT 6T, and works on any modern Android or iOS browser. Touch mode switches on by itself on touch devices; add `?touch` to the URL to force it on a desktop.
+The game is playable on phones in landscape. It was tuned for a Realme GT 6T-sized screen (915×412 CSS px) and works in modern Android and iOS browsers. Touch mode turns on by itself on touch devices.
 
 - Tap to start. The game goes fullscreen and locks to landscape; in portrait it asks you to rotate.
-- **Left stick**: walk, and push it all the way to sprint. In the ship it is thrust and yaw.
-- **Drag anywhere on the right**: look and aim.
-- **On foot buttons**: FIRE, AIM (toggle), JUMP (hold for the jetpack), RLD, USE (collect), SCAN, BOARD, WPN (cycle weapons), ZOOM (scoped weapon).
-- **In the ship**: ▲ UP / ▼ DOWN, NOSE ▲/▼, BOOST, BRAKE, LAND (autoland), AUTO ↓ (auto-descent), DOCK, FIRE.
+- **Left stick**: walk, and push it all the way to sprint. In the ship it is thrust and yaw; during a cruise it is throttle and steering.
+- **Drag on the right**: look and aim.
+- **On-foot buttons**: FIRE, AIM, JUMP, RLD, USE, SCAN, BOARD, WPN, ZOOM, BINO.
+- **Binocular bar** (while looking through the binoculars): + / − zoom, NV, THM, SCAN, GPS, MARK, ✕.
+- **Ship buttons**: ▲ UP / ▼ DOWN, NOSE ▲/▼, BOOST (overdrive during a cruise), BRAKE, LAND, AUTO ↓, DOCK, FIRE.
 - **Quick items**: MED, O₂, GEL, FLT.
-- **☰ menu**: inventory, craft, maps, ship, logbook, scanner, view, pulse drive, gear, stabilizer, settings, fullscreen.
-- **Map**: tap to set GPS, long-press to drop a marker, drag to pan, and use the +/– buttons to zoom.
-- **What changes on phones**: keyboard hints and secondary HUD panels are hidden. The render resolution is capped at 1.35× DPR, shadows default to off, and precipitation density is lowered to keep the frame rate up. You can turn shadows back on in Settings.
+- **☰ menu**: inventory, craft, maps, ship, logbook, scanner, view, pulse drive (aborts a cruise), gear, stabiliser, settings, fullscreen.
+- **Map**: tap to set GPS, long-press to drop a marker, drag to pan, +/– to zoom. Use the Galaxy Map tab for FLY THERE and HYPERJUMP.
+- **Phone-specific changes**: keyboard hints and secondary HUD panels are hidden. Render resolution is capped at 1.35× DPR, shadows default to off (turn them on in Settings), and rain and snow are lighter.
 
 ## Remote Assets & Attribution
 
-This prototype loads assets dynamically from public CDNs (internet access required; procedural fallbacks exist for core meshes):
+Assets load from public CDNs (internet access required; procedural fallbacks exist for core meshes):
 - **Engine**: [Babylon.js](https://doc.babylonjs.com/)
 - **Spaceship**: [Mint.gg Sci-Fi Cargo Freighter (CC0)](https://mint.gg/free-3d-models/sci-fi-cargo-freighter-spaceship)
 - **Explorer Character**: `Soldier.glb` from [Three.js examples](https://github.com/mrdoob/three.js) via jsDelivr
@@ -139,11 +253,9 @@ This prototype loads assets dynamically from public CDNs (internet access requir
 ## Project Structure
 
 ```text
-echoverse/
-├── index.html
+├── index.html      page, HUD and overlay markup
 ├── README.md
-├── assets/
 └── src/
-    ├── game.js
-    └── styles.css
+    ├── game.js     the whole game (one IIFE; systems are separate commented sections)
+    └── styles.css  HUD, panels, touch layout
 ```
