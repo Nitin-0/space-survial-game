@@ -1008,7 +1008,7 @@
   function hideCover() { coverModels.forEach(md => { if (md.meshes) setPropCount(md, 0); }); }
 
   function updateSurfaceProps(dt) {
-    if (!propModels.length && !coverModels.length) return;
+    if (fac.inside || (!propModels.length && !coverModels.length)) return;
     const ref = state.flying && shipRoot ? shipRoot.position : playerRoot.position;
     const moved = Math.hypot(ref.x - propRef.x, ref.z - propRef.z) > 45;
     if (moved) { propRef.x = ref.x; propRef.z = ref.z; }
@@ -1152,6 +1152,7 @@
   const currentShip = () => shipById(state.shipId);
   const shipHoldSlots = () => currentShip().hold;
   const shipModelsById = {};
+  const shipModelMats = []; // kept out of poiMats so planet loads / FLY THERE never dispose ship materials & textures
   let shipFallbackNode = null;
   const state = {
     health: 100, oxygen: 100, thermal: 100,
@@ -1318,6 +1319,7 @@
         target.y+Math.sin(pitch)*r,
         target.z-Math.cos(yaw)*hDist
       );
+      if(fac.inside)facCamera(target,camPos);
     }
     const minCamY=heightAt(camPos.x,camPos.z)+(camState.fpMode&&!state.flying?0.9:1.0);
     if(camPos.y<minCamY)camPos.y=minCamY;
@@ -1472,6 +1474,7 @@
   // Height of the RENDERED terrain (same triangles as the mesh), so objects sit exactly on the surface.
   let terrainGrid = null;
   function heightAt(x,z){
+    if(x>FAC.minX)return facFloor(x,z); // off-map facility interiors
     const g=terrainGrid;
     if(!g||g.planetId!==currentPlanet.id)return currentPlanet.heightFn(x,z);
     const fx=(x/g.size+.5)*g.n, fz=(z/g.size+.5)*g.n;
@@ -1483,6 +1486,7 @@
   // Walkable surface: frozen lakes on GLACIES can be walked on.
   function walkHeight(x,z){
     const h=heightAt(x,z);
+    if(x>FAC.minX)return h;
     return currentPlanet.basin==="ice"?Math.max(h,currentPlanet.basinLevel??-9.5):h;
   }
   // Lowest terrain point under a circular footprint (so nothing floats on the downhill side).
@@ -2081,7 +2085,7 @@
     if (cT) grassField.meshes[1].thinInstanceBufferUpdated("matrix");
   }
   function updateGrassField(){
-    if (!grassField.meshes.length || !playerRoot) return;
+    if (fac.inside || !grassField.meshes.length || !playerRoot) return;
     const ref = state.flying && shipRoot ? shipRoot.position : playerRoot.position;
     const alt = ref.y - heightAt(ref.x, ref.z);
     if (state.flying && alt > 68) {
@@ -2229,6 +2233,7 @@
   }
   function loadPlanet(index, initial=false, keepFlying=false){
     const p=PLANETS[index];if(!p)return;
+    facUnload(); // the old world's facility interior goes with it
     const token=++planetLoadToken;
     currentPlanet=p;state.planetIndex=index;state.visitedPlanets.add(p.id);
     rand=seeded(p.seed);
@@ -2237,6 +2242,12 @@
     if(!keepFlying&&state.flying){
       state.flying=false;state.flightSpeed=0;
       $("flightHud").classList.remove("active");
+      // The warp puts the explorer on foot: leave the ship the same way finishDisembark() does
+      scanner.docked=false;scanner.on=scanner.battery>0;
+      shipPhys.autoLanding=false;shipPhys.autoDescent=false;shipPhys.touchdownTimer=-1;
+      shipPhys.boosting=false;shipPhys.braking=false;
+      setPlayerBodyVisible(!camState.fpMode);
+      if(fpWeaponRig)fpWeaponRig.setEnabled(camState.fpMode&&!state.dead);
     }
     // Dispose the old world WITHOUT cascading material disposal: GLB instances share materials
     // with the cached asset containers (and fallback meshes use global materials like bark),
@@ -2584,7 +2595,7 @@
       holder.parent=shipRoot;
       shipModelsById[starter.id]=holder;
       shipModel=holder;
-      placeModel(starter.url,holder,starter.size,{byMax:true,tint:starter.tint,tintK:starter.tintK??0.15,yaw:starter.yaw||0}).then(res=>{
+      placeModel(starter.url,holder,starter.size,{byMax:true,tint:starter.tint,tintK:starter.tintK??0.15,yaw:starter.yaw||0,matSink:shipModelMats}).then(res=>{
         if(!res||holder.isDisposed?.())return;
         res.holder.position.y=(starter.yLift!==undefined?starter.yLift:-res.ext.y*0.32);
         if(state.shipId===starter.id){fallback.setEnabled(false);shipModel=holder;}
@@ -3004,7 +3015,7 @@
     toast(`TOUCHDOWN COMPLETE — SCANNER ${scanner.on?`UNDOCKED · ${Math.round(scanner.battery)}%`:"EMPTY"}`);
   }
   function toggleFlight(){
-    if(!shipRoot||shipSys.crashing)return;
+    if(!shipRoot||shipSys.crashing||fac.busy)return;
     if(!state.flying){
       if(shipSys.crashed){toast(`RANGER DISABLED — HULL ${Math.round(shipSys.hull)}% · REPAIR TO ${SHIP_SYS.flyHull}% [K]`);return;}
       const distance=BABYLON.Vector3.Distance(playerRoot.position,shipRoot.position);
@@ -3478,7 +3489,8 @@
   }
 
   function movePlayer(dt){
-    if(state.paused||state.dead)return;
+    if(state.paused||state.dead||fac.busy)return;
+    const fromX=playerRoot.position.x,fromZ=playerRoot.position.z;
     const forward = new BABYLON.Vector3(Math.sin(camState.yaw), 0, Math.cos(camState.yaw));
     const right = new BABYLON.Vector3(forward.z, 0, -forward.x);
     let move=BABYLON.Vector3.Zero();
@@ -3519,7 +3531,8 @@
     playerRoot.position.x+=playerPhys.knock.x*dt;
     playerRoot.position.z+=playerPhys.knock.z*dt;
     playerPhys.knock.scaleInPlace(Math.exp(-(playerPhys.grounded?7:0.8)*dt));
-    pushOutOfProps(playerRoot.position,0.45); // tree trunks and boulders are solid
+    if(fac.inside)facSweep(playerRoot.position,fromX,fromZ,0.45,1.8); // walls, doors and props
+    else pushOutOfProps(playerRoot.position,0.45); // tree trunks and boulders are solid
     // Vertical physics with this planet's gravity: jump height really differs per world
     const g=planetG();
     const ground=walkHeight(playerRoot.position.x,playerRoot.position.z);
@@ -3535,6 +3548,7 @@
     }else{
       playerPhys.grounded=false;
     }
+    if(fac.inside)facCeiling();
   }
   function nearestTarget(){
     let all=[...resources.filter(o=>o.metadata?.kind!=="ship"),...flora,...fauna,...monsters.filter(m=>!m.dead).map(m=>m.root)];
@@ -3544,6 +3558,7 @@
   }
   function updateTarget(){
     if(state.flying){state.target=null;state.lootPoi=null;$("interaction").classList.remove("active");$("scanInteraction").classList.remove("active");return;}
+    if(fac.inside){state.target=null;facShowTarget();return;}
     state.target=nearestTarget();
     const t=state.target, collect=$("interaction"),scan=$("scanInteraction");
     const canCollect=!!t&&(t.metadata?.collectible||t.metadata?.harvestable);
@@ -3569,6 +3584,8 @@
     updateTarget();
   }
   function collectTarget(){
+    if(fac.inside){facUse();return;}
+    if(state.lootPoi?.kind==="research"){enterFacility(state.lootPoi);return;}
     if(state.lootPoi){openLoot(state.lootPoi);return;}
     const t=state.target;
     if(t&&t.metadata?.harvestable&&!t.isDisposed()){
@@ -3645,6 +3662,7 @@
     updatePlasmaBolts(dt);
     updateWaypointFX(dt);
     updateSpaceTransition(dt);
+    updateFacilityLate();
     updateCruiseLate();
     binoAfterSky();
     updateGPSBar();
@@ -3888,6 +3906,7 @@
   function drawMinimap(){
     const c=$("minimapCanvas");if(!c||!playerRoot)return;
     const ctx=c.getContext("2d"),W=c.width,H=c.height,cx=W/2,cy=H/2,R=W/2-2;
+    if(fac.inside){drawFacilityRadar(ctx,W,H);return;}
     const pos=state.flying&&shipRoot?shipRoot.position:playerRoot.position;
     const yaw=state.flying&&shipRoot?shipRoot.rotation.y:camState.yaw;
     const range=state.flying?420:170;
@@ -4424,6 +4443,8 @@
       html+=`<div class="name-input"><input id="renameInput" placeholder="New discovery name"><button id="saveName">SAVE NAME</button></div>`;
     }else if(type==="ship"){
       html+=shipPanelHTML();
+    }else if(type==="terminal"){
+      html+=facTerminalHTML();
     }else if(type==="loot"){
       html+=lootPanelHTML();
     }else{
@@ -4458,7 +4479,7 @@
       }
     }
     modal.innerHTML=html;
-    bindExpeditionPanel(modal);
+    bindExpeditionPanel(modal);bindFacilityPanel(modal);
     if(type==="inventory")bindInventoryPanel(modal);
     $("closeModal").onclick=closePanel;
     const tabS=$("tabSurface");if(tabS)tabS.onclick=()=>openPanel("map","surface");
@@ -4701,7 +4722,7 @@
     ws.ammo[ws.index]+=rounds;state.inventory["Energy Cells"]-=rounds*w.cellsPerRound;ws.reloading=0;
   }
   function computeAimPoint(){
-    const o=aimOrigin,d=aimDir;let best=420;
+    const o=aimOrigin,d=aimDir;let best=fac.inside?facRay(o,d,420).t:420;
     for(const m of monsters){
       if(m.dead)continue;
       const oc=monsterCenter(m).subtract(o),t=V3.Dot(oc,d);
@@ -4830,6 +4851,7 @@
         if(w.drag)p.vel.scaleInPlace(Math.exp(-w.drag*dt));
       }
       const next=p.resting?p.pos.clone():p.pos.add(p.vel.scale(dt));
+      const wall=fac.inside&&!p.resting?facSeg(p.pos,next):null;if(wall)next.copyFrom(wall.p);
       for(const m of monsters){
         if(m.dead||p.hits.has(m))continue;
         const hit=segClosest(p.pos,next,monsterCenter(m));
@@ -4841,6 +4863,10 @@
           spawnSpark(hit.p,w.color,w.id==="rail"?1.4:0.7);
           if(!w.pierce||p.hits.size>=w.pierce){done=true;break;}
         }
+      }
+      if(!done&&wall){
+        if(w.bounce)p.vel.subtractInPlace(wall.n.scale((1+w.bounce)*V3.Dot(p.vel,wall.n)));
+        else{spawnSpark(next,w.color,w.id==="rail"?1.6:0.6);done=true;}
       }
       if(!done&&!p.resting){
         const gy=heightAt(next.x,next.z)+(w.blastRadius?w.size:0);
@@ -5064,7 +5090,7 @@
   }
   function faceYaw(m,yaw,k){m.root.rotation.y+=angleDelta(m.root.rotation.y,yaw)*Math.min(1,k);}
   function damageMonster(m,dmg,impulse){
-    if(m.dead)return;
+    if(m.dead||m.held||(m.fac&&!fac.vis.has(m.room)))return; // sealed specimens and hostiles behind closed doors
     m.hp-=dmg;m.flash=1;m.aggro=true;m.hbarT=4;m.hbar.setEnabled(true);
     const r=Math.max(0.001,m.hp/m.maxHp);m.hfill.scaling.x=r;m.hfill.position.x=-(1-r)*0.7;
     if(impulse){
@@ -5080,6 +5106,8 @@
     m.dead=true;m.deathT=0;m.hbar.setEnabled(false);m.pendingStrike=null;
     state.stats.kills++;
     if(m.cfg.kind==="raider"){raiderDestroyed(m);return;}
+    if(m.fac)facKilled(m);
+    if(m.cfg.kind==="turret")return;
     m.curAnim=null;playMonsterAnim(m,"death",false);
     toast(`${m.cfg.name.toUpperCase()} ELIMINATED`);
     const c=monsterCenter(m);
@@ -5093,6 +5121,7 @@
     for(let i=monsters.length-1;i>=0;i--){
       const m=monsters[i],r=m.root.position,cfg=m.cfg,flyer=cfg.kind==="flyer";
       if(cfg.kind==="raider")continue; // hostile ships: updateRaiders
+      if(m.fac&&!facMonsterActive(m,dt))continue; // facility hostiles only act in rooms the player can see
       m.t+=dt;m.attackCd-=dt;m.leapCd-=dt;m.animLock=Math.max(0,m.animLock-dt);
       if(m.flash>0){m.flash=Math.max(0,m.flash-dt*5);setMonsterFlash(m,m.flash);}
       if(m.hbarT>0){m.hbarT-=dt;if(m.hbarT<=0)m.hbar.setEnabled(false);}
@@ -5176,7 +5205,8 @@
         }else if(m.grounded&&r.y-gy2<0.7&&m.vel.y<=0.5){r.y=gy2;m.vel.y=0;}
         else m.grounded=false;
       }
-      r.x=clamp(r.x,-MAP_HALF+30,MAP_HALF-30);r.z=clamp(r.z,-MAP_HALF+30,MAP_HALF-30);
+      if(m.fac)facConfine(m);
+      else{r.x=clamp(r.x,-MAP_HALF+30,MAP_HALF-30);r.z=clamp(r.z,-MAP_HALF+30,MAP_HALF-30);}
       const hs=Math.hypot(m.vel.x,m.vel.z);
       if(!m.aggro&&hs>0.3)faceYaw(m,Math.atan2(m.vel.x,m.vel.z),dt*4);
       if(m.animLock<=0&&(m.grounded||flyer))playMonsterAnim(m,hs>cfg.speed*0.55?"run":hs>0.4?"walk":"idle");
@@ -5184,7 +5214,7 @@
     }
   }
   function updateSpawner(dt){
-    if(state.flying||state.dead)return;
+    if(state.flying||state.dead||fac.inside)return;
     spawnTimer-=dt;if(spawnTimer>0)return;
     spawnTimer=(4+Math.random()*6)*(1-0.45*env.night); // the wilds wake up at night
     const p=playerRoot.position,fromHome=Math.hypot(p.x,p.z);
@@ -5216,7 +5246,7 @@
     const mesh=type==="Bio-Gel"
       ?BABYLON.MeshBuilder.CreateSphere("pickup",{diameter:0.45,segments:8},scene)
       :BABYLON.MeshBuilder.CreateBox("pickup",{width:0.3,height:0.42,depth:0.3},scene);
-    mesh.material=pickupMats[type];mesh.parent=worldRoot;mesh.isPickable=false;mesh.position.copyFrom(pos);
+    mesh.material=pickupMats[type];mesh.parent=fac.inside?fac.root:worldRoot;mesh.isPickable=false;mesh.position.copyFrom(pos);
     pickups.push({type,mesh,vel:new V3((Math.random()-.5)*4,5+Math.random()*3,(Math.random()-.5)*4),life:delay?240:90,delay,
       amount:amount??(type==="Bio-Gel"?1:12)});
   }
@@ -5301,18 +5331,20 @@
     state.carbon=state.inventory["Carbon"];
   }
   function findSafeRespawnNear(cx,cz,baseYaw){
-    const isLava=(x,z)=>currentPlanet.basin==="lava"&&walkHeight(x,z)<(currentPlanet.basinLevel??-10.5)+0.5;
+    const deadly=currentPlanet.basin==="lava"||currentPlanet.basin==="acid";
+    const inHazard=(x,z)=>deadly&&walkHeight(x,z)<(currentPlanet.basinLevel??(currentPlanet.basin==="acid"?-9.8:-10.5))+0.5;
     for(const r of [5.5,9,14,22]){
       for(let k=0;k<8;k++){
         const a=baseYaw+k*Math.PI/4;
         const tx=clamp(cx+Math.cos(a)*r,-MAP_HALF+30,MAP_HALF-30);
         const tz=clamp(cz-Math.sin(a)*r,-MAP_HALF+30,MAP_HALF-30);
-        if(!isLava(tx,tz))return {x:tx,z:tz,movedToOrigin:false};
+        if(!inHazard(tx,tz))return {x:tx,z:tz,movedToOrigin:false};
       }
     }
     return {x:0,z:0,movedToOrigin:true};
   }
   function respawn(){
+    if(fac.inside)facLeave(false);
     state.dead=false;state.health=70;state.oxygen=85;state.thermal=85;env.bodyTemp=37;state.lastDamageTime=time;
     $("deathScreen").classList.add("hidden");
     const yaw=shipRoot.rotation.y;
@@ -5325,7 +5357,7 @@
     }
     spawnTimer=15;state.warnings={};
     toast(spot.movedToOrigin
-      ?"EXOSUIT REBOOTED AT SAFE LANDING ZONE (LAVA HAZARD AVOIDED)"
+      ?`EXOSUIT REBOOTED AT SAFE LANDING ZONE (${currentPlanet.basin==="acid"?"ACID":"LAVA"} HAZARD AVOIDED)`
       :"EXOSUIT REBOOTED AT RANGER — HALF OF YOUR MATERIALS WERE LOST");
   }
   function warnOnce(key,cond,msg){
@@ -5339,7 +5371,7 @@
       updateVitalsHUD(null,dt);return;
     }
     const sv=currentPlanet.survival,inShip=state.flying;
-    const nearShip=!inShip&&shipRoot&&V3.Distance(playerRoot.position,shipRoot.position)<14;
+    const nearShip=!inShip&&(fac.inside?fac.fs.power:shipRoot&&V3.Distance(playerRoot.position,shipRoot.position)<14); // a powered facility also has life support
     if(inShip||nearShip){
       const k=inShip?1:0.45; // life-support tether near the ship
       state.oxygen=Math.min(100,state.oxygen+18*k*dt);state.thermal=Math.min(100,state.thermal+14*k*dt);
@@ -5568,6 +5600,8 @@
   }
   function hyperjumpToSystem(sysId){return requestHyperjump(sysId);} // deep space only: charge-up → hyperspace tunnel (INTERSTELLAR TRAVEL)
   function tryMapWarp(idx){
+    if(fac.inside||fac.busy){toast("NO SIGNAL UNDERGROUND — LEAVE THE FACILITY TO WARP");return;}
+    if(shipSys.crashing){toast("HULL FAILURE — WARP DRIVE OFFLINE");return;} // a warp mid-crash would leave the ship stuck "going down"
     if(shipSys.crashed){toast("RANGER DISABLED — REPAIR THE HULL BEFORE WARPING");return;}
     if(PLANETS[idx]?.systemId!==state.systemId){hyperjumpToSystem(PLANETS[idx].systemId);return;}
     if(shipSys.fuel<SHIP_SYS.warpCost){toast(`WARP NEEDS ${SHIP_SYS.warpCost}% FUEL — TANKS AT ${Math.round(shipSys.fuel)}%`);return;}
@@ -5845,6 +5879,7 @@
       const a=r()*Math.PI*2,d=520+r()*1300;
       makeStation({id:`${p.id}:station:${i}`,name:STATION_NAMES[i],x:Math.cos(a)*d,z:Math.sin(a)*d,y:440+r()*220},r);
     }
+    buildResearchSite(placed);
     cargoTimer=50+Math.random()*40;raiderTimer=10;
   }
 
@@ -6305,7 +6340,7 @@
       holder.parent=shipRoot;
       shipModelsById[sc.id]=holder;
       shipModel=holder;
-      placeModel(sc.url,holder,sc.size,{byMax:true,tint:sc.tint,tintK:sc.tintK??0.15,yaw:sc.yaw||0}).then(res=>{
+      placeModel(sc.url,holder,sc.size,{byMax:true,tint:sc.tint,tintK:sc.tintK??0.15,yaw:sc.yaw||0,matSink:shipModelMats}).then(res=>{
         if(!res||holder.isDisposed?.())return;
         res.holder.position.y=(sc.yLift!==undefined?sc.yLift:-res.ext.y*0.32);
         if(state.shipId===sc.id&&shipFallbackNode)shipFallbackNode.setEnabled(false);
@@ -6456,12 +6491,13 @@
       const s=enemyShots[i];s.life-=dt;
       if(s.type==="acid")s.vel.y-=g*dt;
       const next=s.pos.add(s.vel.scale(dt));let done=false;
+      const wall=fac.inside?facSeg(s.pos,next):null;if(wall)next.copyFrom(wall.p);
       if(s.target==="ship"){
         if(state.flying&&shipRoot&&segClosest(s.pos,next,shipRoot.position).d<3.6){shipTakeDamage(s.dmg,s.src);spawnSpark(next,"#ff8a6a",1.4);done=true;}
       }else if(!state.flying&&!state.dead&&segClosest(s.pos,next,pc).d<0.85){
         damagePlayer(s.dmg,s.src);spawnSpark(next,s.color,0.9);done=true;
       }
-      if(!done&&next.y<heightAt(next.x,next.z)){
+      if(!done&&(wall||next.y<heightAt(next.x,next.z))){
         spawnSpark(next,s.color,s.type==="acid"?1.6:0.8);
         if(s.type==="acid"&&!state.flying&&!state.dead&&V3.Distance(next,pc)<2.6)damagePlayer(s.dmg*0.5,s.src);
         done=true;
@@ -6700,6 +6736,7 @@
     if(kind==="wreck"){ctx.moveTo(0,-s);ctx.lineTo(s*0.85,s*0.75);ctx.lineTo(-s*0.85,s*0.75);ctx.closePath();ctx.stroke();ctx.beginPath();ctx.moveTo(-s,-s*0.3);ctx.lineTo(s,s*0.9);ctx.stroke();}
     else if(kind==="cargo"){ctx.rect(-s*0.72,-s*0.72,s*1.44,s*1.44);ctx.fill();ctx.strokeStyle="rgba(6,16,20,.85)";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(-s*0.72,0);ctx.lineTo(s*0.72,0);ctx.stroke();}
     else if(kind==="facility"){ctx.moveTo(-s*0.85,s*0.8);ctx.lineTo(-s*0.85,-s*0.1);ctx.lineTo(0,-s*0.9);ctx.lineTo(s*0.85,-s*0.1);ctx.lineTo(s*0.85,s*0.8);ctx.closePath();ctx.stroke();}
+    else if(kind==="research"){ctx.moveTo(-s*0.35,-s*0.9);ctx.lineTo(-s*0.35,-s*0.15);ctx.lineTo(-s*0.85,s*0.85);ctx.lineTo(s*0.85,s*0.85);ctx.lineTo(s*0.35,-s*0.15);ctx.lineTo(s*0.35,-s*0.9);ctx.closePath();ctx.stroke();}
     else if(kind==="fuel"){ctx.moveTo(0,-s);ctx.bezierCurveTo(s*0.95,-s*0.05,s*0.75,s*0.9,0,s*0.9);ctx.bezierCurveTo(-s*0.75,s*0.9,-s*0.95,-s*0.05,0,-s);ctx.fill();}
     else if(kind==="station"){for(let i=0;i<6;i++){const a=Math.PI/6+i*Math.PI/3;ctx.lineTo(Math.cos(a)*s,Math.sin(a)*s);}ctx.closePath();ctx.stroke();ctx.beginPath();ctx.arc(0,0,s*0.28,0,Math.PI*2);ctx.fill();}
     else if(kind==="mineral"){ctx.moveTo(0,-s*0.7);ctx.lineTo(s*0.55,0);ctx.lineTo(0,s*0.7);ctx.lineTo(-s*0.55,0);ctx.closePath();ctx.fill();}
@@ -6793,6 +6830,7 @@
     updateEnemyShots(dt);
     updateScanner(dt);
     updateSpaceAlert(dt);
+    updateFacility(dt);
     updateInventoryHUD(dt);
     updateCartography(dt);
     updateEnvironment(dt);
@@ -7039,7 +7077,7 @@
   const mapView={zoom:2,cx:0,cz:0,follow:true,hover:null,drag:null,dirty:true,lastDraw:0,sideAt:0,planet:null};
   Object.assign(state,{explored:{},exploredCount:{},mapMarkers:{},mapTrail:{},markerSeq:0});
   const mapCache=new Map();
-  const navPos=()=>state.flying&&shipRoot?shipRoot.position:playerRoot.position;
+  const navPos=()=>fac.inside?fac.poi.pos:state.flying&&shipRoot?shipRoot.position:playerRoot.position;
   const cellOf=(w,res)=>Math.max(0,Math.min(res-1,Math.floor((w/MAP_HALF+1)*0.5*res)));
   const bearingTo=(dx,dz)=>Math.round((Math.atan2(dx,-dz)*180/Math.PI+360)%360);
   function mapData(p){
@@ -7426,6 +7464,7 @@
   function syncMapButtons(){const f=document.querySelector('[data-map="follow"]');if(f)f.classList.toggle("on",mapView.follow);}
   function travelToWaypoint(){
     if(!waypoint)return;
+    if(fac.inside||fac.busy){toast("NO SIGNAL UNDERGROUND — LEAVE THE FACILITY FIRST");return;}
     const gY=heightAt(waypoint.x,waypoint.z);
     if(state.flying&&shipRoot){shipRoot.position.set(waypoint.x,gY+14,waypoint.z);shipPhys.vel.set(0,0,0);}
     else playerRoot.position.set(waypoint.x,gY,waypoint.z);
@@ -7547,7 +7586,7 @@
     ]
   };
   const env={hour:8,dayK:1,night:0,elev:1,sunset:0,solar:1,amb:20,ambEff:20,s:0,vs:0,w:null,wind:new V3(),windDir:Math.random()*6.28,windSpeed:0,
-    shelter:null,filterT:0,flash:0,bodyTemp:37,clear:null,fog:null,planet:null,hazardDps:0,alertKey:""};
+    shelter:null,filterT:0,flash:0,air:1,bodyTemp:37,clear:null,fog:null,planet:null,hazardDps:0,alertKey:""};
   state.dayClock=7.4;
   const weather={};
   const rr=([a,b])=>a+Math.random()*(b-a);
@@ -7827,6 +7866,7 @@
         m.mesh.dispose();meteors.splice(i,1);
       }
     }
+    if(env.air<=0)return; // no meteors in space
     meteorT-=dt;if(meteorT>0)return;
     if(env.w?.meteors&&env.s>0.1){
       meteorT=(0.7+Math.random()*2.2)/Math.max(0.4,env.s);
@@ -7922,6 +7962,7 @@
 
   /* ---------- wind, shelter, temperature & hazards ---------- */
   function shelterInfo(){
+    if(fac.inside)return {name:"RESEARCH FACILITY",precip:1,gas:1,temp:1,wind:1};
     if(state.flying)return {name:"RANGER CABIN",precip:1,gas:1,temp:1,wind:1};
     const p=playerRoot.position;
     if(shipRoot&&!shipSys.crashed&&V3.Distance(p,shipRoot.position)<8)return {name:"UNDER THE RANGER",precip:0.85,gas:0,temp:0.35,wind:0.6};
@@ -8011,26 +8052,27 @@
   const hazardous=w=>!!(w&&(w.acid||w.toxic||w.shards||w.lightning||w.eruption||w.lavaBursts||w.meteors||w.wind>=15||(w.temp||0)>=20||(w.temp||0)<=-20));
   function updateEnvHUD(dt,tetherHazard){
     if(!env.w)return; // environment not initialised yet (first frame)
-    if(env.w&&env.w.id!==lastWeatherId){
+    const inSpace=env.air<=0;
+    if(!inSpace&&env.w.id!==lastWeatherId){ // changes made while in space are announced on re-entry
       if(lastWeatherId!==null&&env.amt>0.05&&hazardous(env.w))toast(`WEATHER ALERT — ${env.w.name} · ${env.w.advice||"TAKE CARE"}`);
       lastWeatherId=env.w.id;
     }
     hudT-=dt;if(hudT>0)return;hudT=0.25;
     const day=env.dayK>0.5,W=wState(currentPlanet.id);
     const ck=$("clock");if(ck){const t=`LOCAL ${fmtHour(env.hour)} ${day?"☀":"☾"}`;if(ck.textContent!==t)ck.textContent=t;}
-    const er=$("envReadout");if(er){const t=`${env.w.icon||""} ${env.w.name} · ${Math.round(env.ambEff)}°C`;if(er.textContent!==t)er.textContent=t;}
+    const er=$("envReadout");if(er){const t=fac.inside?"⌬ INDOORS · SEALED":inSpace?"✦ SPACE · NO WEATHER":`${env.w.icon||""} ${env.w.name} · ${Math.round(env.ambEff)}°C`;if(er.textContent!==t)er.textContent=t;}
     const bt=env.bodyTemp,bb=$("bodyTempBar");
     if(bb){bb.style.width=`${clamp((bt-31)/12,0,1)*100}%`;bb.className=`btemp ${bt<35.5?"cold":bt>39?"hot":""}`;}
     const bv=$("bodyTempValue");if(bv)bv.textContent=`${bt.toFixed(1)}°`;
     const el=$("envLine");
     if(el){
       const sh=env.shelter?env.shelter.name:"OPEN GROUND",f=env.filterT>0?` · FILTER ${Math.ceil(env.filterT)}S`:"";
-      el.innerHTML=`<span>AMB <b>${Math.round(env.ambEff)}°C</b></span><span>SOLAR <b>${Math.round(env.solar*100)}%</b></span><span class="${env.shelter?"ok":""}">${sh}${f}</span>`;
+      el.innerHTML=`<span>AMB <b>${fac.inside?"SEALED":inSpace?"VACUUM":`${Math.round(env.ambEff)}°C`}</b></span><span>SOLAR <b>${Math.round(env.solar*100)}%</b></span><span class="${env.shelter?"ok":""}">${sh}${f}</span>`;
     }
     // Emergency environmental warning banner
     const box=$("envAlert");if(!box)return;
     let main="",sub="",level="";
-    if(W.next&&hazardous(W.next)&&W.warnT>0){
+    if(!inSpace&&W.next&&hazardous(W.next)&&W.warnT>0){
       main=`INCOMING · ${W.next.name} IN ${Math.ceil(W.warnT/settings.timeSpeed)}S`;sub=W.next.advice||"SEEK SHELTER";level="warn";
     }else if(hazardous(env.w)&&env.s>0.15){
       const sh=env.shelter;
@@ -8058,13 +8100,21 @@
     const fl=$("envFlash");if(fl)fl.style.opacity=(env.flash*0.55).toFixed(2);
   }
 
+  // Removes falling meteors, lava bombs, eruption plumes and lightning flashes at once (new world, or leaving the atmosphere)
+  function clearSkyHazards(){
+    env.flash=0;
+    bolts.forEach(b=>b.meshes.forEach(m=>m.dispose()));bolts.length=0;
+    meteors.forEach(m=>{m.mesh.dispose();m.ps&&m.ps.dispose();});meteors.length=0;
+    eruption.bombs.forEach(b=>{b.mesh.dispose();b.ps&&b.ps.dispose(false);});eruption.bombs=[];
+    eruption.ps.forEach(ps=>ps.dispose(false));eruption.ps=[];
+    if(eruption.node){if(!eruption.node.isDisposed())eruption.node.dispose();eruption.node=null;}
+  }
   /* ---------- frame hook ---------- */
   function updateEnvironment(dt){
     if(!playerRoot||!currentPlanet||!sun)return;
     const p=currentPlanet;
     if(env.planet!==p.id){ // new world: drop the old world's effects
-      env.planet=p.id;stopEruption();eruption.bombs.forEach(b=>{b.mesh.dispose();b.ps&&b.ps.dispose(false);});eruption.bombs=[];
-      meteors.forEach(m=>{m.mesh.dispose();m.ps&&m.ps.dispose();});meteors.length=0;
+      env.planet=p.id;clearSkyHazards();
       if(aurora){aurora.root.dispose(false,true);aurora=null;}moonMesh=null;glowBase.clear();lastWeatherId=null;shadowT=0;
     }
     if(settings.dayNight)state.dayClock=(state.dayClock+dt*24/DAY_LENGTH*settings.timeSpeed)%24;
@@ -8073,8 +8123,11 @@
     const W=wState(p.id),base=WEATHER[p.id][0];
     env.w=W.cur;env.amt=W.amt;
     const pos=navPos(),alt=Math.max(0,pos.y-heightAt(pos.x,pos.z)),spaceT=clamp((alt-55)/140,0,1);
-    env.s=W.cur===base?0:W.amt*intensityK();
-    env.vs=settings.weatherFx?env.s*(1-spaceT):0;
+    // Weather belongs to the atmosphere: it fades out from 55 M and is gone in low orbit (125 M) and above
+    env.air=fac.inside?0:clamp((125-alt)/70,0,1); // none reaches a facility interior either
+    if(env.air<=0)clearSkyHazards();
+    env.s=W.cur===base?0:W.amt*intensityK()*env.air;
+    env.vs=settings.weatherFx?env.s:0;
     env.shelter=shelterInfo();
     const cl=PLANET_CLIMATE[p.id];
     env.amb=cl.base+cl.swing*(env.dayK*2-1)+(settings.envDamage?(W.cur.temp||0)*env.s:0);
@@ -9526,6 +9579,734 @@
     const kids=bar.children;
     kids[2].classList.toggle("on",gear.binoMode===1);kids[3].classList.toggle("on",gear.binoMode===2);
   }
+
+  /* ======================================================================
+     RESEARCH FACILITIES — one enterable two-level complex per planet
+     ----------------------------------------------------------------------
+       · The surface only holds a small entrance bunker (POI kind "research"). The interior sits off the
+         map at x ≥ FAC.minX, where heightAt() returns facility floors instead of terrain, so weapons,
+         creatures, pickups and the camera keep working unchanged.
+       · Built on approach (FAC.approach), disposed when you leave the area (FAC.release) or the planet.
+         Progress lives in state.facilities[planetId], so a rebuilt facility remembers doors, kills, loot.
+       · Rooms and corridors are rows in FAC_ROOMS joined by FAC_DOORS. Everything is assembled from the
+         modular_sci_fi kit: one shared mesh per module, thin-instanced per room.
+       · Only rooms reachable through currently open doors are enabled (facVisibility); hostiles outside
+         those rooms are hidden and frozen. All collision is axis-aligned boxes (facBox).
+       · Puzzle: restore power → blue keycard → stairwell → terminal (lockdown) → reactor → containment
+         (specimen + red keycard) → vault.
+     Lengths in metres. Modules are 4 m wide, so room sizes are multiples of 4; walls between rooms are FAC.gap thick.
+     ====================================================================== */
+  const FAC={x:9000,y:40,minX:8000,h:4.43,gap:0.8,low:-7,approach:130,release:260,lockT:45,meltT:40,doorR:3.4};
+  const FAC_KIT=QS_BASE+"modular_sci_fi/";
+  const FAC_ROOMS=[
+    {id:"lobby",name:"AIRLOCK LOBBY",x:-6,z:0,w:12,d:12,y:0},
+    {id:"corrA",name:"ACCESS CORRIDOR",x:-2,z:12.8,w:4,d:8,y:0,hall:true},
+    {id:"hub",name:"SECURITY HUB",x:-10,z:21.6,w:20,d:16,y:0},
+    {id:"corrW",name:"WEST CORRIDOR",x:-18.8,z:25.6,w:8,d:4,y:0,hall:true},
+    {id:"crew",name:"CREW QUARTERS",x:-35.6,z:21.6,w:16,d:16,y:0},
+    {id:"corrE",name:"EAST CORRIDOR",x:10.8,z:25.6,w:8,d:4,y:0,hall:true},
+    {id:"power",name:"POWER CONTROL",x:19.6,z:21.6,w:16,d:16,y:0},
+    {id:"stairs",name:"STAIRWELL",x:-2,z:38.4,w:4,d:20,y:0,hall:true,ramp:[41.4,55.4]},
+    {id:"lab",name:"RESEARCH LAB",x:-10,z:59.2,w:20,d:20,y:FAC.low},
+    {id:"corrLW",name:"COOLANT PASSAGE",x:-18.8,z:67.2,w:8,d:4,y:FAC.low,hall:true},
+    {id:"reactor",name:"REACTOR ROOM",x:-39.6,z:59.2,w:20,d:20,y:FAC.low},
+    {id:"corrLE",name:"QUARANTINE PASSAGE",x:10.8,z:67.2,w:8,d:4,y:FAC.low,hall:true},
+    {id:"contain",name:"CONTAINMENT CHAMBER",x:19.6,z:59.2,w:20,d:20,y:FAC.low},
+    {id:"corrN",name:"VAULT PASSAGE",x:-2,z:80,w:4,d:8,y:FAC.low,hall:true},
+    {id:"vault",name:"SPECIMEN VAULT",x:-6,z:88.8,w:12,d:12,y:FAC.low}
+  ];
+  // a = the room on the lower-coordinate side. sec = security door (opened once with G when need() is met)
+  const FAC_DOORS=[
+    {id:"d1",a:"lobby",b:"corrA",ax:"z",x:0,z:12.4},{id:"d2",a:"corrA",b:"hub",ax:"z",x:0,z:21.2},
+    {id:"d3",a:"corrW",b:"hub",ax:"x",x:-10.4,z:27.6},{id:"d4",a:"crew",b:"corrW",ax:"x",x:-19.2,z:27.6},
+    {id:"d5",a:"hub",b:"corrE",ax:"x",x:10.4,z:27.6},{id:"d6",a:"corrE",b:"power",ax:"x",x:19.2,z:27.6},
+    {id:"sStair",a:"hub",b:"stairs",ax:"z",x:0,z:38,sec:"STAIRWELL",need:f=>!f.power?"NO POWER — RESTORE IT IN POWER CONTROL (EAST)":!f.blue?"BLUE KEYCARD REQUIRED — CHECK CREW QUARTERS (WEST)":null},
+    {id:"d7",a:"stairs",b:"lab",ax:"z",x:0,z:58.8},
+    {id:"d8",a:"corrLW",b:"lab",ax:"x",x:-10.4,z:69.2},{id:"d9",a:"reactor",b:"corrLW",ax:"x",x:-19.2,z:69.2},
+    {id:"d10",a:"lab",b:"corrLE",ax:"x",x:10.4,z:69.2},
+    {id:"sCont",a:"corrLE",b:"contain",ax:"x",x:19.2,z:69.2,sec:"CONTAINMENT",need:f=>f.reactor?null:"RESTRICTED — STABILISE THE REACTOR FIRST (WEST)"},
+    {id:"d11",a:"lab",b:"corrN",ax:"z",x:0,z:79.6},
+    {id:"sVault",a:"corrN",b:"vault",ax:"z",x:0,z:88.4,sec:"SPECIMEN VAULT",need:f=>f.red?null:"RED KEYCARD REQUIRED — HELD IN CONTAINMENT"}
+  ];
+  // Module footprint [min x, max x, min y, max y, min z, max z]: prop colliders, and box stand-ins if a GLB can't load
+  const FAC_MODS={
+    Wall_1:[-2,2,0,4.43,-0.29,0.1],Wall_2:[-2,2,0,4.43,-0.28,0.1],Wall_5:[-2,2,0,4.43,-0.27,0.1],Wall_Empty:[-2,2,0,4.43,-0.24,0.1],
+    DoorDouble_Wall_SideA:[-2,2,0,4.43,-0.3,0.1],DoorDouble_Wall_SideB:[-2,2,0,4.43,-0.28,0.1],Door_Double:[-1.33,1.33,0,2.79,-0.64,-0.19],
+    FloorTile_Basic:[-1,1,0,0.09,-1,1],FloorTile_Empty:[-1,1,0,0.07,-1,1],RoofTile_Empty:[-1,1,0,0.07,-1,1],RoofTile_Details:[-1,1,0,0.07,-1,1],
+    Column_Slim:[-0.31,0.32,0,4.46,-0.39,0.31],
+    Props_Computer:[-0.29,0.29,0,2.08,-0.24,0.4],Props_ComputerSmall:[-0.38,0.38,0,1.53,-0.13,0.32],Props_Capsule:[-0.43,0.43,0,1.62,-0.43,0.43],
+    Props_Chest:[-0.64,0.64,0,0.92,-0.41,0.4],Props_Crate:[-0.4,0.4,0,0.8,-0.4,0.4],Props_CrateLong:[-0.61,0.62,0,0.77,-0.39,0.38],
+    Props_ContainerFull:[-0.6,0.6,0,0.58,-0.38,0.38],Props_Pod:[-0.9,0.9,0,3.61,-0.91,0.9],Props_Shelf:[-0.89,0.89,0,2.5,-0.41,0.41],
+    Props_Shelf_Tall:[-1.03,1.03,0,3.11,-0.41,0.41],Props_Laser:[-1.76,2.08,0,1.27,-0.74,0.73],Props_Base:[-1.2,1.2,0,0.32,-1.2,1.2],
+    Props_Teleporter_1:[-0.6,0.6,0,0.9,-0.6,0.6]
+  };
+  // Static dressing: [room, module, x, z, quarter turns, scale]
+  const FAC_PROPS=[
+    ["lobby","Props_Shelf",-4.9,11.3,2,1],["lobby","Props_CrateLong",5.1,3,1,1],["lobby","Props_Crate",5.2,4.6,0,1],["lobby","Props_Capsule",-5.2,2.2,0,1],
+    ["hub","Column_Slim",-5,25,0,1],["hub","Column_Slim",5,25,0,1],["hub","Column_Slim",-5,33.5,0,1],["hub","Column_Slim",5,33.5,0,1],
+    ["hub","Props_CrateLong",-3.6,30.6,0,1.5],["hub","Props_CrateLong",3.6,30.6,0,1.5],["hub","Props_ComputerSmall",-7,22.4,0,1],["hub","Props_ComputerSmall",7,22.4,0,1],
+    ["crew","Props_Shelf_Tall",-33.6,22.3,0,1],["crew","Props_Shelf_Tall",-30.8,22.3,0,1],["crew","Props_CrateLong",-28,31,1,1.5],["crew","Props_CrateLong",-28,35,1,1.5],
+    ["crew","Props_CrateLong",-32,31,1,1.5],["crew","Props_Capsule",-20.6,36.6,0,1],["crew","Props_Shelf",-23.5,36.9,2,1],
+    ["power","Props_Pod",24,33.5,0,1.1],["power","Props_Pod",28,33.5,0,1.1],["power","Props_Pod",32,33.5,0,1.1],["power","Props_Capsule",21,22.9,0,1],["power","Props_Capsule",22.2,22.9,0,1],
+    ["power","Props_ContainerFull",27,27.6,1,1.5],
+    ["lab","Props_Shelf_Tall",-8.6,60,0,1],["lab","Props_Shelf_Tall",8.6,60,0,1],["lab","Props_CrateLong",-5.5,65,0,1.5],["lab","Props_CrateLong",5.5,65,0,1.5],
+    ["lab","Props_ContainerFull",-5.5,74,0,1.5],["lab","Props_ContainerFull",5.5,74,0,1.5],["lab","Props_Pod",-8.8,78,0,1],["lab","Props_Pod",8.8,78,0,1],["lab","Props_Pod",-5.8,78,0,1],["lab","Props_Pod",5.8,78,0,1],
+    ["reactor","Column_Slim",-35.5,63.2,0,1],["reactor","Column_Slim",-23.7,63.2,0,1],["reactor","Column_Slim",-35.5,75.2,0,1],["reactor","Column_Slim",-23.7,75.2,0,1],
+    ["reactor","Props_Capsule",-38.6,60.2,0,1.2],["reactor","Props_Capsule",-37.2,60.2,0,1.2],["reactor","Props_Capsule",-38.6,78.2,0,1.2],
+    ["contain","Props_Pod",21,60.6,0,1],["contain","Props_Pod",38.2,60.6,0,1],["contain","Props_Pod",21,77.8,0,1],["contain","Props_Pod",38.2,77.8,0,1],["contain","Props_ComputerSmall",38.6,69.2,3,1],
+    ["vault","Props_Shelf_Tall",-5.4,92,1,1],["vault","Props_Shelf_Tall",5.4,92,3,1],["vault","Props_Pod",-4.8,99.6,0,1],["vault","Props_Pod",4.8,99.6,0,1]
+  ];
+  const FAC_CRATES=[["crew",-34.8,27.6,1,"fcrate","CREW LOCKER"],["power",34.8,23.4,3,"fcrate","MAINTENANCE CRATE"],["lab",9.2,72.6,3,"fcrate","LAB SUPPLY CASE"],
+    ["reactor",-38.8,69.2,1,"fcrate","REACTOR STORES"],["vault",0,98.6,2,"fvault","RESEARCH VAULT CACHE"]];
+  // Exactly twelve hostiles. when() gates activation; everything also waits until its room comes into view
+  const FAC_SPAWNS=[
+    {id:"hubT1",type:"turret",room:"hub",x:-3,z:36.4,when:f=>f.power},{id:"hubT2",type:"turret",room:"hub",x:3,z:36.4,when:f=>f.power},
+    {id:"crew1",type:"small",room:"crew",x:-24,z:33},{id:"crew2",type:"small",room:"crew",x:-34,z:35},
+    {id:"pow1",type:"small",room:"power",x:33,z:29},{id:"pow2",type:"small",room:"power",x:24,z:30.5},
+    {id:"labW1",type:"sentinel",room:"lab",x:-8,z:62.4,when:()=>!!fac.lock},{id:"labW2",type:"sentinel",room:"lab",x:8,z:62.4,when:()=>!!fac.lock},
+    {id:"reac1",type:"sentinel",room:"reactor",x:-37,z:73},{id:"reac2",type:"small",room:"reactor",x:-36,z:65.5},
+    {id:"boss",type:"boss",room:"contain",x:29.6,z:69.2},
+    {id:"vaultT",type:"turret",room:"vault",x:-4.6,z:96}
+  ];
+  const FAC_NAMES={lysara:"MYCELIA RESEARCH STATION",ignis:"CALDERA DEEP LAB",glacies:"PERMAFROST ARCHIVE",sahar:"DUNEFALL INSTITUTE",kora:"CAUSTIC BIOLAB",
+    vespa:"CRATER NINE LABORATORY",aether:"LUMEN SPORE INSTITUTE",boreas:"CRYOSTORM OBSERVATORY",obsidian:"BLACKGLASS COMPLEX"};
+  const TURRET={kind:"turret",name:"Security Turret",tint:"#7a8086",hp:90,height:1.7,radius:0.75,mass:1e6,damage:5,speed:0,aggro:30,shot:"#ff5a4a",anims:{}};
+  Object.assign(POI_KINDS,{
+    research:{label:"RESEARCH FACILITY",color:"#7fb4ff",verb:"ENTER",glyph:"⌬"},
+    fcrate:{label:"FACILITY STORAGE",color:"#8fe39a",verb:"OPEN",glyph:"■"},
+    fvault:{label:"RESEARCH VAULT",color:"#c6a8ff",verb:"OPEN",glyph:"■"}
+  });
+  Object.assign(LOOT_TABLES,{
+    fcrate:[["Energy Cells",20,40,0.95],["Med Injector",1,2,0.8],["O₂ Canister",1,2,0.55],["Repair Kit",1,1,0.35],["Hull Plating",1,2,0.45],["Fuel Cell",1,1,0.4]],
+    fvault:[["Quantum Core",1,1,1],["Weapon Mod",1,1,1],["Fuel Cell",2,2,1],["Meteor Fragment",1,2,0.6],["Energy Cells",40,60,1]]
+  });
+  Object.assign(LOOT_FLAVOR,{fcrate:"Sealed facility storage, still pressurised. The staff left in a hurry.",
+    fvault:"The project's most valuable samples, locked behind two levels of security."});
+  state.facilities={};
+  const fac={token:0,poi:null,fs:null,root:null,shell:null,ready:false,loading:null,inside:false,busy:false,cur:null,rooms:{},doors:[],things:[],spawns:[],
+    kit:{},mats:null,lights:[],near:[],vis:new Set(),visKey:"",lock:null,meltT:0,checkT:0,hudT:0,target:null,bodyHid:false,chamber:null,core:null,regLamps:[],cards:{}};
+
+  function facState(pid){
+    return state.facilities[pid]||(state.facilities[pid]={power:false,blue:false,red:false,reactor:false,released:false,downloaded:false,complete:false,
+      regs:[false,false,false],unlocked:{},killed:new Set(),seen:new Set(),read:new Set()});
+  }
+
+  /* ---------- surface entrance ---------- */
+  function buildResearchSite(placed){
+    const p=currentPlanet,r=seeded(p.seed*53+7);
+    const s=findSite(r,240,620,2.4,9,placed)||findSite(r,300,1600,8,9,placed);if(!s)return;
+    const yaw=Math.atan2(-s.x,-s.z),c=Math.cos(yaw),sn=Math.sin(yaw); // the door faces the landing zone
+    const W=(lx,lz)=>({x:s.x+lx*c+lz*sn,z:s.z-lx*sn+lz*c});
+    let base=-Infinity;for(const [lx,lz] of [[0,0],[-5,-4],[5,-4],[-5,4],[5,4],[0,6]]){const q=W(lx,lz);base=Math.max(base,heightAt(q.x,q.z));}
+    const root=new BABYLON.TransformNode("research-entrance",scene);root.parent=worldRoot;root.position.set(s.x,base,s.z);root.rotation.y=yaw;
+    const box=(w,h,d,x,y,z,m)=>{const b=BABYLON.MeshBuilder.CreateBox("research-part",{width:w,height:h,depth:d},scene);b.parent=root;b.position.set(x,y,z);b.material=m;b.isPickable=false;return b;};
+    box(12,8,10,0,-3.95,0,PM.metal2);                                   // foundation, hides the slope
+    box(9.6,4.4,6.4,0,2.2,-1,PM.metal);box(10.2,0.5,7,0,4.6,-1,PM.dark); // bunker + roof slab
+    box(4.6,3.8,1.2,0,1.9,2.6,PM.dark);box(2.8,2.9,0.3,0,1.5,3.15,PM.metal2);
+    for(const k of [-1,1]){box(0.22,3,0.2,k*1.6,1.5,3.25,PM.cyan);box(1.2,4.8,1.2,k*4.9,2.4,2.2,PM.dark);}
+    box(3.4,0.2,0.2,0,3.1,3.25,PM.cyan);
+    for(let i=0;i<3;i++)box(3.6,0.5,0.8,0,-0.25-i*0.45,5.3+i*0.75,PM.metal2); // steps
+    box(0.35,13,0.35,-3.6,6.5,-3,PM.metal2);
+    const beacon=BABYLON.MeshBuilder.CreateSphere("research-beacon",{diameter:0.8,segments:8},scene);
+    beacon.parent=root;beacon.position.set(-3.6,13.2,-3);beacon.material=PM.cyan;beacon.isPickable=false;
+    const dome=new BABYLON.TransformNode("research-dome",scene);dome.parent=root;dome.position.set(2,4.8,-1.6);
+    placeModel(SPACE_BASE+"Roof_Radar-transformed.glb",dome,2.6).catch(()=>{});
+    for(let lx=-4;lx<=4;lx+=2)for(let lz=-3;lz<=1;lz+=2){const q=W(lx,lz);addCollider(q.x,q.z,1.35,base+5);}
+    clearFloraNear(s.x,s.z,12);
+    const door=W(0,4.4),out=W(0,8.4);
+    const poi=addPOI({id:`${p.id}:research`,kind:"research",name:FAC_NAMES[p.id],pos:new V3(door.x,base+1,door.z),root,ir:6.5,beacon});
+    poi.exit={x:out.x,z:out.z,yaw};
+    state.discoveredPois.add(poi.id); // the distress beacon is on the map from the start
+  }
+
+  /* ---------- modular kit ---------- */
+  function facMaterials(){
+    const acc=BABYLON.Color3.FromHexString(currentPlanet.starColor||"#8CCFC0"),list=[];
+    const mk=(n,c,e,a)=>{const m=new BABYLON.StandardMaterial("fac-"+n,scene);m.diffuseColor=c;m.specularColor=new BABYLON.Color3(0.1,0.11,0.12);
+      if(e){m.emissiveColor=e;}if(a!==undefined)m.alpha=a;m.maxSimultaneousLights=5;list.push(m);return m;};
+    const h=BABYLON.Color3.FromHexString,unlit=(n,c)=>{const m=mk(n,BABYLON.Color3.Black(),c);m.disableLighting=true;return m;};
+    fac.mats={list,Main:mk("main",h("#8b949a")),DarkGrey:mk("dark",h("#39434a")),Accent:mk("accent",BABYLON.Color3.Lerp(acc,h("#5a6066"),0.35)),
+      DarkAccent:mk("accent2",BABYLON.Color3.Lerp(acc,h("#1b2226"),0.7)),Black:mk("black",h("#11161a")),Pipes:mk("pipes",h("#5d625c")),
+      Light:unlit("light",h("#4a3520")),Glass:mk("glass",acc.scale(0.5),acc.scale(0.18),0.28),
+      red:unlit("red",h("#ff4a3a")),green:unlit("green",h("#59f0a0")),cyan:unlit("cyan",h("#5fd8ff")),amber:unlit("amber",h("#ffae45")),
+      blueCard:unlit("blueCard",h("#4aa0ff")),core:unlit("core",h("#ff7a2a"))};
+  }
+  function facFallback(name){ // plain boxes with the module's dimensions
+    const M=fac.mats,[x0,x1,y0,y1,z0,z1]=FAC_MODS[name];
+    const box=(a,b,c,d,e,f,m)=>{const q=BABYLON.MeshBuilder.CreateBox("fac-fb-"+name,{width:b-a,height:d-c,depth:f-e},scene);q.position.set((a+b)/2,(c+d)/2,(e+f)/2);q.bakeCurrentTransformIntoVertices();q.material=m;return q;};
+    if(name.startsWith("DoorDouble_Wall"))return [box(-2,-1.33,0,4.43,z0,z1,M.Main),box(1.33,2,0,4.43,z0,z1,M.Main),box(-1.33,1.33,2.8,4.43,z0,z1,M.DarkGrey)];
+    if(name==="Door_Double")return [box(-1.33,0,y0,y1,z0,z1,M.Accent),box(0,1.33,y0,y1,z0,z1,M.Accent)];
+    return [box(x0,x1,y0,y1,z0,z1,name.startsWith("Props")?M.Accent:name.startsWith("Floor")?M.DarkGrey:M.Main)];
+  }
+  // One hidden, shared source mesh per module part. Resolves even when a GLB fails (box stand-in).
+  function facLoadKit(token,node){
+    const bases=(name,meshes)=>{fac.kit[name]=meshes.map(m=>{m.parent=node;m.isVisible=false;m.isPickable=false;return m;});};
+    const step=BABYLON.MeshBuilder.CreateBox("fac-step",{size:1},scene);step.material=fac.mats.Main;bases("step",[step]);
+    return Promise.all(Object.keys(FAC_MODS).map(name=>getContainer(FAC_KIT+name+".glb").then(c=>{
+      if(token!==fac.token)return;
+      const inst=c.instantiateModelsToScene(n=>n,false,{doNotInstantiate:true}),holder=new BABYLON.TransformNode("fac-tmp",scene),out=[];
+      inst.rootNodes.forEach(n=>{n.parent=holder;});holder.computeWorldMatrix(true);
+      holder.getChildMeshes(false).filter(m=>m.getTotalVertices&&m.getTotalVertices()>0).forEach(m=>{
+        const wm=m.computeWorldMatrix(true).clone(),mn=(m.material?.name||"Main").split(".")[0];
+        m.parent=null;m.makeGeometryUnique();m.bakeTransformIntoVertices(wm);
+        m.position.setAll(0);m.rotationQuaternion=null;m.rotation.setAll(0);m.scaling.setAll(1);
+        m.material=fac.mats[mn]||fac.mats.Main;out.push(m);
+      });
+      inst.animationGroups.forEach(a=>a.dispose());holder.dispose();bases(name,out);
+    }).catch(err=>{
+      if(token!==fac.token)return;
+      console.warn(`Facility module unavailable: ${name}; using a box stand-in.`,err);bases(name,facFallback(name));
+    })));
+  }
+  // Movable copies (doors, turrets): cheap instances of the shared meshes
+  function facPlace(name,parent,pick){
+    return (fac.kit[name]||[]).filter(b=>!pick||pick(b)).map(b=>{const i=b.createInstance("fac-"+name);i.parent=parent;i.isPickable=false;return i;});
+  }
+
+  /* ---------- assembly ---------- */
+  const facRot=(q)=>q*Math.PI/2;
+  function facBox(room,x0,x1,y0,y1,z0,z1,opt={}){
+    const b={x0:FAC.x+Math.min(x0,x1),x1:FAC.x+Math.max(x0,x1),y0:FAC.y+y0,y1:FAC.y+y1,z0:Math.min(z0,z1),z1:Math.max(z0,z1),dead:false,soft:!!opt.soft};
+    if(room)fac.rooms[room].boxes.push(b);return b;
+  }
+  function facPropBox(room,mod,x,z,q,s,y){
+    const [a,b,c,d,e,f]=FAC_MODS[mod],co=Math.round(Math.cos(facRot(q))),si=Math.round(Math.sin(facRot(q)));
+    const X=[a,b].flatMap(u=>[e,f].map(v=>u*co+v*si)),Z=[a,b].flatMap(u=>[e,f].map(v=>-u*si+v*co));
+    return facBox(room,x+Math.min(...X)*s,x+Math.max(...X)*s,y+c*s,y+d*s,z+Math.min(...Z)*s,z+Math.max(...Z)*s);
+  }
+  function facBuild(poi){
+    if(fac.poi===poi)return fac.loading;
+    facUnload();
+    const token=++fac.token,fs=fac.fs=facState(currentPlanet.id);
+    fac.poi=poi;fac.ready=false;fac.kit={};fac.rooms={};fac.doors=[];fac.things=[];fac.regLamps=[];fac.cards={};fac.visKey="";fac.vis=new Set();fac.lock=null;fac.meltT=0;
+    facMaterials();
+    fac.root=new BABYLON.TransformNode("facility",scene);fac.root.setEnabled(false);
+    fac.shell=new BABYLON.TransformNode("facility-shell",scene);fac.shell.parent=fac.root;fac.shell.position.set(FAC.x,FAC.y,0);
+    FAC_ROOMS.forEach(r=>{const node=new BABYLON.TransformNode("fac-room-"+r.id,scene);node.parent=fac.shell;node.setEnabled(false);
+      fac.rooms[r.id]={def:r,node,boxes:[],place:new Map()};});
+    fac.spawns=FAC_SPAWNS.map(s=>({...s,m:null}));
+    fac.cur=fac.rooms.lobby;
+    facSpecies().forEach(c=>getContainer(c.url).catch(()=>{})); // warm the creature models while the player walks up
+    const kitNode=new BABYLON.TransformNode("fac-kit",scene);kitNode.parent=fac.root;
+    return fac.loading=facLoadKit(token,kitNode).then(()=>{
+      if(token!==fac.token)return;
+      facRoomsBuild();facDoorsBuild(fs);facContents(fs);
+      fac.ready=true;
+    });
+  }
+  const facPut=(room,mod,x,y,z,ry,s=1,rx=0)=>{const P=fac.rooms[room].place;if(!P.has(mod))P.set(mod,[]);
+    P.get(mod).push(BABYLON.Matrix.Compose(typeof s==="number"?new V3(s,s,s):s,BABYLON.Quaternion.RotationYawPitchRoll(ry,rx,0),new V3(x,y,z)));};
+  function facRoomsBuild(){
+    const H=FAC.h,G=FAC.gap,walls=["Wall_1","Wall_Empty","Wall_2","Wall_Empty","Wall_5"];
+    for(const r of FAC_ROOMS){
+      const x1=r.x+r.w,z1=r.z+r.d,bot=r.ramp?FAC.low:r.y,top=r.y+H;let n=r.id.length;
+      const sides=[ // [axis, fixed coordinate, run start, run length, yaw facing inward, outward sign]
+        ["z",r.z,r.x,r.w,0,-1],["z",z1,r.x,r.w,Math.PI,1],["x",r.x,r.z,r.d,Math.PI/2,-1],["x",x1,r.z,r.d,-Math.PI/2,1]];
+      for(const [ax,fix,start,len,ry,sg] of sides){
+        const door=FAC_DOORS.find(d=>d.ax===ax&&(d.a===r.id||d.b===r.id)&&Math.abs((ax==="z"?d.z:d.x)-fix)<G);
+        const c0=door?(ax==="z"?door.x:door.z):null,at=(u)=>ax==="z"?[u,fix]:[fix,u];
+        const doorY=r.ramp&&sg>0?FAC.low:r.y;
+        for(let i=0;i<len/4;i++){
+          const u=start+2+i*4,[px,pz]=at(u),isDoor=door&&Math.abs(u-c0)<0.1,exit=r.id==="lobby"&&ax==="z"&&sg<0&&Math.abs(u)<0.1;
+          if(isDoor||exit){
+            facPut(r.id,isDoor&&door.b===r.id?"DoorDouble_Wall_SideB":"DoorDouble_Wall_SideA",px,doorY,pz,ry);
+            for(let y=doorY+H;y<top-0.1;y+=H)facPut(r.id,"Wall_Empty",px,y,pz,ry);
+            if(exit)facPut(r.id,"Door_Double",px,doorY,pz,ry);
+          }else for(let y=top-H;y>bot-(r.ramp?H:0.1);y-=H)facPut(r.id,walls[n++%walls.length],px,y,pz,ry);
+        }
+        // colliders: solid runs either side of the doorway, filling the wall gap
+        const seg=(a,b,y0,y1)=>{if(b-a<0.01)return;const o=fix+sg*G;ax==="z"?facBox(r.id,a,b,y0,y1,fix,o):facBox(r.id,fix,o,y0,y1,a,b);};
+        const s0=start-G,s1=start+len+G;
+        if(door){seg(s0,c0-1.3,bot,top);seg(c0+1.3,s1,bot,top);seg(c0-1.3,c0+1.3,doorY+2.8,top);}else seg(s0,s1,bot,top);
+      }
+      facBox(r.id,r.x-G,x1+G,top,top+0.6,r.z-G,z1+G); // ceiling
+      for(let i=0;i<r.w/2;i++)for(let j=0;j<r.d/2;j++){
+        const px=r.x+1+i*2,pz=r.z+1+j*2;
+        facPut(r.id,(i*7+j*5)%11===0?"RoofTile_Details":"RoofTile_Empty",px,top,pz,0,1,Math.PI);
+        if(!r.ramp)facPut(r.id,r.hall||(i+j)%4===0?"FloorTile_Basic":"FloorTile_Empty",px,r.y-0.08,pz,0);
+      }
+      if(r.ramp){
+        const [a,b]=r.ramp,N=28,dz=(b-a)/N,dy=FAC.low/N;
+        facPut(r.id,"step",0,-0.25,(r.z-0.4+a)/2,0,new V3(4.4,0.5,a-r.z+0.4));facPut(r.id,"step",0,FAC.low-0.25,(b+z1+0.4)/2,0,new V3(4.4,0.5,z1-b+0.4));
+        for(let i=0;i<N;i++)facPut(r.id,"step",0,dy*(i+0.5)-0.35,a+dz*(i+0.5),0,new V3(4.4,0.7,dz));
+      }
+      // ceiling light strips
+      const K=r.hall?1:2;
+      for(let i=0;i<K;i++)for(let j=0;j<K;j++){
+        const s=BABYLON.MeshBuilder.CreateBox("fac-strip",{width:r.w>r.d?2.6:0.35,height:0.08,depth:r.w>r.d?0.35:2.6},scene);
+        s.parent=fac.rooms[r.id].node;s.material=fac.mats.Light;s.isPickable=false;s.position.set(r.x+r.w*(i+0.5)/K,top-0.06,r.z+r.d*(j+0.5)/K);
+      }
+    }
+    FAC_PROPS.forEach(([room,mod,x,z,q,s])=>{const y=fac.rooms[room].def.y;facPut(room,mod,x,y,z,facRot(q),s);facPropBox(room,mod,x,z,q,s,y);});
+    FAC_CRATES.forEach(([room,x,z,q])=>{const y=fac.rooms[room].def.y;facPut(room,"Props_Chest",x,y,z,facRot(q),1.15);facPropBox(room,"Props_Chest",x,z,q,1.15,y);});
+    [["power","Props_ComputerSmall",27.6,22.6,0,1.25],["lab","Props_Computer",0,75.6,2,1.15],["vault","Props_Teleporter_1",0,95,0,1.6],
+      ["reactor","Props_Base",-29.6,69.2,0,2],["reactor","Props_Pod",-29.6,69.2,0,1.15],["contain","Props_ComputerSmall",24.2,69.2,3,1.25]]
+      .concat(FAC_REGS.map(([x,z,q])=>["reactor","Props_ComputerSmall",x,z,q,1.2]))
+      .forEach(([room,mod,x,z,q,s])=>{const y=fac.rooms[room].def.y;facPut(room,mod,x,y,z,facRot(q),s);if(mod!=="Props_Base")facPropBox(room,mod,x,z,q,s,y);});
+    facPut("contain","Props_Base",29.6,FAC.low,69.2,0,2.7);
+    // one thin-instanced mesh per room × module part
+    for(const id in fac.rooms){
+      const R=fac.rooms[id];
+      R.place.forEach((list,mod)=>{
+        const buf=new Float32Array(list.length*16);list.forEach((m,i)=>m.copyToArray(buf,i*16));
+        (fac.kit[mod]||[]).forEach(b=>{
+          const m=b.clone(`fac-${id}-${mod}`,R.node);m.makeGeometryUnique();m.isVisible=true;m.isPickable=false;
+          m.thinInstanceSetBuffer("matrix",buf,16,true);m.thinInstanceRefreshBoundingInfo();m.freezeWorldMatrix();
+        });
+      });
+      R.place.clear();
+    }
+  }
+  const FAC_REGS=[[-29.6,62.4,0],[-34.4,74.4,2],[-24.8,74.4,2]]; // coolant regulators around the core
+  function facDoorsBuild(fs){
+    for(const d of FAC_DOORS){
+      const a=fac.rooms[d.a].def,z=d.ax==="z",low=d.a==="stairs"?FAC.low:a.y;
+      const node=new BABYLON.TransformNode("fac-door-"+d.id,scene);node.parent=fac.shell;
+      node.position.set(z?d.x:d.x-FAC.gap/2,low,z?d.z-FAC.gap/2:d.z);node.rotation.y=z?Math.PI:-Math.PI/2;
+      const cx=m=>m.getBoundingInfo().boundingBox.center.x,L=new BABYLON.TransformNode("L",scene),R=new BABYLON.TransformNode("R",scene);L.parent=R.parent=node;
+      facPlace("Door_Double",L,m=>cx(m)<0);facPlace("Door_Double",R,m=>cx(m)>=0);
+      const lamps=[0.32,-1.12].map(pz=>{const l=BABYLON.MeshBuilder.CreateBox("fac-door-lamp",{width:1.5,height:0.12,depth:0.06},scene);l.parent=node;l.position.set(0,3.12,pz);l.isPickable=false;return l;});
+      const g=FAC.gap/2,box=z?facBox(null,d.x-1.3,d.x+1.3,low,low+2.8,d.z-0.25,d.z+0.25):facBox(null,d.x-0.25,d.x+0.25,low,low+2.8,d.z-1.3,d.z+1.3);
+      node.setEnabled(false);
+      fac.doors.push({def:d,node,L,R,lamps,box,k:0,y:low,locked:!!d.sec&&!fs.unlocked[d.id],lampMat:null});
+    }
+  }
+  function facThing(room,id,x,z,r,label,use,y=0){const t={id,room,x:FAC.x+x,z,r,label,use};fac.things.push(t);return t;}
+  function facContents(fs){
+    const M=fac.mats,nodeOf=id=>fac.rooms[id].node,pid=currentPlanet.id;
+    const lamp=(room,x,y,z,m,s=0.22)=>{const l=BABYLON.MeshBuilder.CreateSphere("fac-lamp",{diameter:s,segments:8},scene);l.parent=nodeOf(room);l.position.set(x,y,z);l.material=m;l.isPickable=false;return l;};
+    facThing("lobby","exit",0,1,2.4,()=>"EXIT TO THE SURFACE",()=>facTransit(()=>facLeave(true)));
+    FAC_CRATES.forEach(([room,x,z,q,kind,name],i)=>{
+      const poi={id:`${pid}:research:crate${i}`,kind,name,pos:new V3(FAC.x+x,0,z),seed:strSeed(`${pid}:research:crate${i}`),beacon:lamp(room,x,fac.rooms[room].def.y+1.25,z,M.amber)};
+      poi.beacon.setEnabled(!isLooted(poi));
+      facThing(room,"crate"+i,x,z,2.6,()=>isLooted(poi)?null:`OPEN ${name}`,()=>{
+        openLoot(poi);
+        if(kind==="fvault"&&!fs.complete){fs.complete=true;toast(`${fac.poi.name} — RESEARCH SECURED · FACILITY CLEARED`);}
+      });
+    });
+    // --- keycards ---
+    const card=(key,room,x,z,m,label,avail)=>{
+      const c=BABYLON.MeshBuilder.CreateBox("fac-card",{width:0.5,height:0.32,depth:0.05},scene);c.parent=nodeOf(room);c.position.set(x,fac.rooms[room].def.y+1.3,z);c.material=m;c.isPickable=false;
+      c.setEnabled(!fs[key]&&(!avail||avail()));fac.cards[key]=c;
+      facThing(room,"card-"+key,x,z,2.6,()=>fs[key]||(avail&&!avail())?null:`TAKE ${label}`,()=>{fs[key]=true;c.setEnabled(false);toast(`${label} ACQUIRED`);});
+    };
+    card("blue","crew",-32,34.2,M.blueCard,"BLUE KEYCARD");
+    card("red","contain",29.6,69.2,M.red,"RED KEYCARD",()=>fs.released);
+    // --- power ---
+    fac.powerLamp=lamp("power",27.6,FAC.h-2.2,22.5,fs.power?M.green:M.red,0.3);
+    facThing("power","power",27.6,23.2,2.8,()=>fs.power?null:"THROW MAIN POWER SWITCH",()=>{
+      fs.power=true;fac.powerLamp.material=M.green;camShake=Math.max(camShake,0.35);
+      toast("MAIN POWER RESTORED — LIFE SUPPORT ONLINE · ⚠ TURRETS IN THE SECURITY HUB ARE ARMED");
+    });
+    // --- reactor ---
+    fac.core=BABYLON.MeshBuilder.CreateSphere("fac-core",{diameter:1.5,segments:14},scene);fac.core.parent=nodeOf("reactor");fac.core.position.set(-29.6,FAC.low+2.1,69.2);fac.core.scaling.y=1.5;fac.core.material=M.core;fac.core.isPickable=false;
+    FAC_REGS.forEach(([x,z],i)=>{
+      fac.regLamps[i]=lamp("reactor",x,FAC.low+2.15,z,fs.regs[i]?M.green:M.red,0.3);
+      facThing("reactor","reg"+i,x,z,2.6,()=>fs.reactor||fs.regs[i]?null:`ENGAGE COOLANT REGULATOR ${i+1} / 3`,()=>{
+        fs.regs[i]=true;fac.regLamps[i].material=M.green;
+        const n=fs.regs.filter(Boolean).length;
+        if(n===3){fs.reactor=true;fac.meltT=0;toast("REACTOR STABILISED — RESTRICTED AREAS CAN BE UNLOCKED");}
+        else{if(n===1)fac.meltT=FAC.meltT;toast(`REGULATOR ${n} / 3 ENGAGED — ENGAGE THE REST BEFORE PRESSURE VENTS`);}
+      });
+    });
+    // --- research terminal ---
+    lamp("lab",0,FAC.low+2.75,75.6,M.cyan);
+    facThing("lab","terminal",0,74.8,2.8,()=>"ACCESS RESEARCH TERMINAL",()=>openPanel("terminal"));
+    // --- containment chamber ---
+    if(!fs.released){
+      const g=BABYLON.MeshBuilder.CreateCylinder("fac-chamber",{height:FAC.h-0.35,diameter:6.2,tessellation:28,sideOrientation:BABYLON.Mesh.DOUBLESIDE},scene);
+      g.parent=nodeOf("contain");g.position.set(29.6,FAC.low+FAC.h/2+0.15,69.2);g.material=M.Glass;g.isPickable=false;
+      fac.chamber={mesh:g,box:facBox("contain",26.7,32.5,FAC.low,FAC.low+FAC.h,66.3,72.1)};
+    }else fac.chamber=null;
+    lamp("contain",24.2,FAC.low+2.25,69.2,fs.released?M.red:M.cyan,0.3);
+    facThing("contain","release",23.6,69.2,2.6,()=>fs.released?null:"OVERRIDE CONTAINMENT — RELEASES THE SPECIMEN",()=>{
+      fs.released=true;
+      if(fac.chamber){fac.chamber.box.dead=true;const p=fac.chamber.mesh.getAbsolutePosition().clone();fac.chamber.mesh.dispose();fac.chamber=null;fxBlast(p,3);}
+      fac.cards.red.setEnabled(!fs.red);
+      const b=fac.spawns.find(s=>s.id==="boss");if(b.m){b.m.held=false;b.m.aggro=true;}
+      toast("⚠ CONTAINMENT BREACH — SPECIMEN LOOSE");
+    });
+    facThing("vault","lift",0,95,2.4,()=>fs.complete?"SERVICE LIFT TO THE AIRLOCK LOBBY":null,()=>facTransit(()=>facTeleport(0,3,0)));
+  }
+  function facUnload(){
+    if(fac.inside)facLeave(false);
+    fac.token++;fac.poi=null;fac.ready=false;fac.loading=null;fac.near=[];fac.vis=new Set();fac.visKey="";fac.target=null;
+    if(fac.root){fac.root.dispose(false,false);fac.root=null;}
+    fac.lights.forEach(l=>l.dispose());fac.lights=[];
+    if(fac.mats){fac.mats.list.forEach(m=>m.dispose());fac.mats=null;}
+    fac.kit={};fac.rooms={};fac.doors=[];fac.things=[];fac.spawns=[];fac.chamber=null;fac.core=null;fac.cur=null;
+  }
+
+  /* ---------- floors, collision, line of sight ---------- */
+  function facRoomAt(x,z){
+    const lx=x-FAC.x,e=FAC.gap/2;
+    for(const r of FAC_ROOMS)if(lx>=r.x-e&&lx<=r.x+r.w+e&&z>=r.z-e&&z<=r.z+r.d+e)return fac.rooms[r.id]||null;
+    return null;
+  }
+  function facFloor(x,z){
+    const r=(facRoomAt(x,z)||fac.cur)?.def;if(!r)return FAC.y;
+    if(r.ramp)return FAC.y+FAC.low*clamp((z-r.ramp[0])/(r.ramp[1]-r.ramp[0]),0,1);
+    return FAC.y+r.y;
+  }
+  // Moves a body from (ox,oz) to p in short steps so fast bodies can't tunnel, sliding along every box it meets
+  function facSweep(p,ox,oz,rad,h){
+    const dx=p.x-ox,dz=p.z-oz,n=Math.min(40,Math.max(1,Math.ceil(Math.hypot(dx,dz)/0.25)));let x=ox,z=oz;
+    for(let i=0;i<n;i++){
+      x+=dx/n;z+=dz/n;
+      for(const b of fac.near){
+        if(b.dead||b.y1<=p.y+0.35||b.y0>=p.y+h)continue;
+        const cx=clamp(x,b.x0,b.x1),cz=clamp(z,b.z0,b.z1),ex=x-cx,ez=z-cz,d2=ex*ex+ez*ez;
+        if(d2>=rad*rad)continue;
+        if(d2>1e-8){const d=Math.sqrt(d2);x=cx+ex/d*rad;z=cz+ez/d*rad;}
+        else{ // centre is inside the box: leave through the nearest face
+          const l=x-b.x0,r=b.x1-x,s=z-b.z0,t=b.z1-z,m=Math.min(l,r,s,t);
+          if(m===l)x=b.x0-rad;else if(m===r)x=b.x1+rad;else if(m===s)z=b.z0-rad;else z=b.z1+rad;
+        }
+      }
+    }
+    p.x=x;p.z=z;
+  }
+  function facRay(o,d,max){
+    const out={t:max,nx:0,ny:0,nz:0,hit:false};
+    for(const b of fac.near){
+      if(b.dead||b.soft)continue;
+      let t0=-Infinity,t1=Infinity,nx=0,ny=0,nz=0,miss=false;
+      for(const a of ["x","y","z"]){
+        const lo=b[a+"0"],hi=b[a+"1"],v=d[a],s=o[a];
+        if(Math.abs(v)<1e-9){if(s<lo||s>hi){miss=true;break;}continue;}
+        let n0=(lo-s)/v,n1=(hi-s)/v,sg=-1;if(n0>n1){const q=n0;n0=n1;n1=q;sg=1;}
+        if(n0>t0){t0=n0;nx=a==="x"?sg:0;ny=a==="y"?sg:0;nz=a==="z"?sg:0;}
+        if(n1<t1)t1=n1;
+        if(t0>t1){miss=true;break;}
+      }
+      if(miss||t0<0||t0>=out.t)continue; // rays that start inside a box ignore it
+      out.t=t0;out.nx=nx;out.ny=ny;out.nz=nz;out.hit=true;
+    }
+    return out;
+  }
+  function facSeg(a,b){
+    const d=b.subtract(a),L=d.length();if(L<1e-5)return null;d.scaleInPlace(1/L);
+    const h=facRay(a,d,L);if(!h.hit)return null;
+    return {p:a.add(d.scale(Math.max(0,h.t-0.02))),n:new V3(h.nx,h.ny,h.nz)};
+  }
+  function facCeiling(){
+    const r=(facRoomAt(playerRoot.position.x,playerRoot.position.z)||fac.cur).def,top=FAC.y+r.y+FAC.h-1.9;
+    if(playerRoot.position.y>top){playerRoot.position.y=top;playerPhys.vy=Math.min(0,playerPhys.vy);}
+  }
+  // Third-person camera: keep the shoulder pivot and the boom out of walls, without changing where it looks
+  function facCamera(target,cam){
+    const head=playerRoot.position.add(new V3(0,1.6,0));
+    let d=target.subtract(head),L=d.length();
+    if(L>0.01){d.scaleInPlace(1/L);const h=facRay(head,d,L+0.3);if(h.hit){const back=d.scale(Math.max(0,h.t-0.3)-L);target.addInPlace(back);cam.addInPlace(back);}}
+    d=cam.subtract(target);L=d.length();
+    let dist=L;
+    if(L>0.01){d.scaleInPlace(1/L);dist=Math.min(L,4.6);const h=facRay(target,d,dist+0.35);if(h.hit)dist=Math.max(0.15,Math.min(dist,h.t-0.35));cam.copyFrom(target.add(d.scale(dist)));}
+    const hide=dist<1.1;if(hide!==fac.bodyHid){fac.bodyHid=hide;setPlayerBodyVisible(!hide);}
+  }
+
+  /* ---------- room culling ---------- */
+  function facVisibility(){
+    const cur=facRoomAt(playerRoot.position.x,playerRoot.position.z)||fac.cur;
+    if(cur!==fac.cur){fac.cur=cur;}
+    fac.fs.seen.add(cur.def.id);
+    const vis=new Set([cur.def.id]),queue=[cur.def.id];
+    while(queue.length){const id=queue.pop();for(const d of fac.doors){if(d.k<=0.01)continue;const o=d.def.a===id?d.def.b:d.def.b===id?d.def.a:null;if(o&&!vis.has(o)){vis.add(o);queue.push(o);}}}
+    const key=[...vis].sort().join();if(key===fac.visKey)return;
+    fac.visKey=key;fac.vis=vis;fac.near=[];
+    for(const id in fac.rooms){const R=fac.rooms[id],on=vis.has(id);R.node.setEnabled(on);if(on)fac.near.push(...R.boxes);}
+    for(const d of fac.doors){const on=vis.has(d.def.a)||vis.has(d.def.b);d.node.setEnabled(on);if(on)fac.near.push(d.box);}
+  }
+  function facUpdateDoors(dt){
+    const p=playerRoot.position,M=fac.mats;
+    for(const d of fac.doors){
+      const dist=Math.hypot(p.x-FAC.x-d.def.x,p.z-d.def.z),level=Math.abs(p.y-FAC.y-d.y)<3;
+      const open=level&&!d.locked&&(!fac.lock&&dist<FAC.doorR||dist<0.8); // never closes on somebody standing in it
+      d.k=clamp(d.k+(open?dt*3.2:-dt*2.6),0,1);d.box.dead=d.k>0.55;
+      if(d.k!==d.shown){d.shown=d.k;d.L.position.x=-1.24*d.k;d.R.position.x=1.24*d.k;}
+      const m=d.locked||fac.lock?M.red:d.def.sec?M.green:M.cyan;
+      if(m!==d.lampMat){d.lampMat=m;d.lamps.forEach(l=>{l.material=m;});}
+    }
+  }
+
+  /* ---------- hostiles ---------- */
+  function facSpecies(){ // [two room-sized natives of this planet, the specimen, sentinel]
+    const g=currentPlanet.monsters.filter(c=>c.kind==="ground"&&!c.nocturnal),small=g.filter(c=>c.behavior!=="charger"&&c.height<=2.3);
+    const pick=small.length?small:g,big=g.find(c=>c.behavior==="charger")||[...g].sort((a,b)=>b.height-a.height)[0];
+    const fit=(c,h,o)=>{const k=Math.min(1,h/c.height);return {...c,height:c.height*k,radius:Math.min(1.5,c.radius*k),nocturnal:false,group:1,...o};};
+    return [fit(pick[0],1.7,{aggro:22,speed:Math.min(6,pick[0].speed)}),fit(pick[pick.length-1],1.5,{aggro:22,speed:Math.min(6,pick[pick.length-1].speed)}),
+      fit(big,2.7,{name:`Specimen Zero · ${big.name}`,behavior:null,leap:false,aggro:40,hp:460,speed:5.2,damage:22}),
+      {...SENTINEL,name:"Security Sentinel",aggro:34,hp:120}];
+  }
+  function facSpawn(s,i){
+    const [a,b,boss,sentinel]=facSpecies(),x=FAC.x+s.x;let m;
+    if(s.type==="turret")m=facTurret(x,s.z,s.room);
+    else{
+      spawnMonster(s.type==="boss"?boss:s.type==="sentinel"?sentinel:i%2?a:b,x,s.z);
+      m=monsters[monsters.length-1];m.root.parent=fac.root;m.state="live";m.root.position.y=facFloor(x,s.z);
+      if(s.type==="boss"){m.held=!fac.fs.released;}
+      if(s.type==="sentinel"&&fac.lock)m.aggro=true;
+    }
+    m.fac=true;m.facId=s.id;m.room=s.room;m.ox=x;m.oz=s.z;s.m=m;
+  }
+  function facTurret(x,z,room){
+    const cfg=TURRET,root=new BABYLON.TransformNode("turret",scene);root.parent=fac.root;root.position.set(x,facFloor(x,z),z);
+    const m={cfg,root,scale:1,hp:cfg.hp,maxHp:cfg.hp,radius:cfg.radius,height:cfg.height,mass:cfg.mass,vel:new V3(),grounded:true,state:"live",t:0,attackCd:1.6,burst:0,burstT:0,
+      leapCd:0,animLock:0,pendingStrike:null,flash:0,aggro:false,dead:false,deathT:0,anims:{},allAnims:[],skeletons:[],curAnim:null,mats:[],hbar:null,hfill:null,hbarT:0,fallback:null,bob:0};
+    root.metadata={kind:"monster",name:cfg.name,scanned:false};
+    const base=new BABYLON.TransformNode("turret-base",scene);base.parent=root;base.scaling.setAll(0.55);facPlace("Props_Base",base);
+    const post=new BABYLON.TransformNode("turret-post",scene);post.parent=root;post.scaling.set(0.35,0.9,0.35);post.position.y=0.6;facPlace("step",post);
+    const head=m.head=new BABYLON.TransformNode("turret-head",scene);head.parent=root;head.position.y=1.0;
+    const gun=new BABYLON.TransformNode("turret-gun",scene);gun.parent=head;gun.scaling.setAll(0.5);gun.rotation.y=-Math.PI/2;facPlace("Props_Laser",gun);
+    const eye=BABYLON.MeshBuilder.CreateSphere("turret-eye",{diameter:0.22,segments:8},scene);eye.parent=head;eye.position.set(0,0.72,0.1);eye.material=fac.mats.red;eye.isPickable=false;
+    buildHealthBar(m);m.hbar.position.y=2.3;monsters.push(m);
+    fac.rooms[room].boxes.push(m.box={x0:x-0.6,x1:x+0.6,y0:root.position.y,y1:root.position.y+1.8,z0:z-0.6,z1:z+0.6,dead:false,soft:true});fac.visKey="";
+    return m;
+  }
+  function facUpdateTurret(m,dt){
+    if(m.flash>0)m.flash=Math.max(0,m.flash-dt*5);
+    if(m.hbarT>0){m.hbarT-=dt;if(m.hbarT<=0)m.hbar.setEnabled(false);}
+    m.attackCd-=dt;
+    const pp=playerRoot.position,eye=monsterCenter(m).add(new V3(0,m.height*0.25,0)),chest=pp.add(new V3(0,1,0));
+    const sees=!state.dead&&V3.Distance(eye,chest)<m.cfg.aggro&&!facSeg(eye,chest);
+    if(!sees){m.head.rotation.y+=Math.sin(time*0.6+m.root.position.x)*dt*0.6;m.attackCd=Math.max(m.attackCd,0.7);m.burst=0;return;}
+    const yaw=Math.atan2(pp.x-m.root.position.x,pp.z-m.root.position.z),off=angleDelta(m.head.rotation.y,yaw);
+    m.head.rotation.y+=clamp(off,-2.4*dt,2.4*dt); // slow traverse: outrun it or use cover
+    if(m.attackCd<=0&&Math.abs(off)<0.15){m.attackCd=2.1;m.burst=3;m.burstT=0;}
+    if(m.burst>0){m.burstT-=dt;if(m.burstT<=0){m.burstT=0.15;m.burst--;sentinelBolt(m,pp);}}
+  }
+  // Called by updateMonsters. false = this hostile is out of view, held, or fully handled here
+  function facMonsterActive(m,dt){
+    if(!fac.inside)return false;
+    const p=m.root.position,R=facRoomAt(p.x,p.z);if(R)m.room=R.def.id;
+    const on=fac.vis.has(m.room);if(m.root.isEnabled(false)!==on)m.root.setEnabled(on);
+    m.ox=p.x;m.oz=p.z;
+    if(m.dead)return true;
+    if(!on)return false;
+    if(m.cfg.kind==="turret"){facUpdateTurret(m,dt);return false;}
+    if(m.held){playMonsterAnim(m,"idle");faceYaw(m,Math.atan2(playerRoot.position.x-p.x,playerRoot.position.z-p.z),dt*2);return false;}
+    return true;
+  }
+  const facConfine=m=>facSweep(m.root.position,m.ox,m.oz,clamp(m.radius*0.8,0.45,1.1),m.height);
+  function facKilled(m){
+    fac.fs.killed.add(m.facId);
+    if(m.box){m.box.dead=true;fxBlast(monsterCenter(m),2);spawnPickup("Energy Cells",monsterCenter(m));toast("SECURITY TURRET DESTROYED");updateObjective();}
+  }
+
+  /* ---------- enter / leave ---------- */
+  function facEl(id,cls,html=""){let e=$(id);if(!e){e=document.createElement("div");e.id=id;e.className=cls;e.innerHTML=html;$("game-shell").appendChild(e);}return e;}
+  function facTransit(fn,wait){ // fade to black, wait for the interior, swap, fade back
+    if(fac.busy)return;
+    fac.busy=true;Object.keys(keys).forEach(k=>keys[k]=false);
+    const fade=facEl("facFade","fac-fade","<span>AIRLOCK CYCLING…</span>"),token=fac.token;fade.classList.add("on");
+    Promise.all([wait,new Promise(r=>setTimeout(r,420))]).then(()=>{if(token===fac.token&&!state.dead&&!state.flying)fn();},err=>{console.warn("Facility could not be opened",err);toast("AIRLOCK JAMMED — TRY AGAIN");facUnload();})
+      .finally(()=>{fac.busy=false;setTimeout(()=>fade.classList.remove("on"),140);});
+  }
+  function enterFacility(poi){
+    if(fac.busy||fac.inside||state.flying||state.dead)return;
+    const wait=facBuild(poi);
+    facTransit(facEnter,wait);
+  }
+  function facClearCombat(){clearCombatEntities();enemyShots.forEach(s=>s.mesh.dispose());enemyShots=[];fac.spawns.forEach(s=>{s.m=null;});
+    for(const id in fac.rooms)fac.rooms[id].boxes=fac.rooms[id].boxes.filter(b=>!b.soft);fac.visKey="";}
+  function facTeleport(x,z,yaw){
+    playerRoot.position.set(FAC.x+x,0,z);fac.cur=facRoomAt(FAC.x+x,z)||fac.cur;playerRoot.position.y=facFloor(FAC.x+x,z);playerPhys.vy=0;playerPhys.grounded=true;playerPhys.knock.set(0,0,0);
+    playerRoot.rotation.y=yaw;camState.yaw=yaw;camState.pitch=0.12;fac.visKey="";facVisibility();updateCamera(0);
+  }
+  function facEnter(){
+    if(!fac.ready)return;
+    if(gear.binoOn)toggleBinoculars(false);
+    facClearCombat();state.target=null;state.lootPoi=null;
+    fac.inside=true;
+    worldRoot.setEnabled(false);shipRoot.setEnabled(false);sun.setEnabled(false);if(gear.shipLight)gear.shipLight.setEnabled(false);
+    fac.root.setEnabled(true);
+    if(!fac.lights.length)for(let i=0;i<2;i++){const l=new BABYLON.PointLight("fac-light-"+i,new V3(FAC.x,FAC.y+4,6),scene);l.range=26;l.specular=new BABYLON.Color3(0.25,0.25,0.25);fac.lights.push(l);}
+    fac.lights.forEach(l=>l.setEnabled(true));
+    $("game-shell").classList.add("in-facility");
+    facTeleport(0,2.6,0);
+    toast(fac.fs.power?`${fac.poi.name} — WELCOME BACK`:`${fac.poi.name} — MAIN POWER OFFLINE · TORCH [L]`);
+  }
+  function facLeave(place){
+    if(!fac.inside)return;
+    facClearCombat();
+    fac.inside=false;fac.lock=null;fac.target=null;
+    if(fac.meltT>0){fac.meltT=0;facResetRegs();}
+    worldRoot.setEnabled(true);shipRoot.setEnabled(true);sun.setEnabled(true);if(gear.shipLight)gear.shipLight.setEnabled(true);
+    if(fac.root)fac.root.setEnabled(false);
+    fac.lights.forEach(l=>l.setEnabled(false));
+    hemi.groundColor=BABYLON.Color3.FromHexString(currentPlanet.hemiGround);
+    $("game-shell").classList.remove("in-facility","fac-alarm");
+    if(fac.bodyHid){fac.bodyHid=false;setPlayerBodyVisible(!camState.fpMode);}
+    if($("sectorReadout"))$("sectorReadout").textContent=currentPlanet.sector;
+    $("interaction").classList.remove("active");
+    spawnTimer=14;
+    if(place&&fac.poi){
+      const e=fac.poi.exit;playerRoot.position.set(e.x,walkHeight(e.x,e.z),e.z);playerPhys.vy=0;playerPhys.knock.set(0,0,0);
+      playerRoot.rotation.y=e.yaw;camState.yaw=e.yaw;camState.pitch=0.16;updateCamera(0);
+    }
+  }
+
+  /* ---------- interaction (G) ---------- */
+  function facFindTarget(){
+    if(!fac.inside||!fac.cur)return null;
+    const p=playerRoot.position,room=fac.cur.def.id;let best=null,bd=Infinity;
+    for(const t of fac.things){if(t.room!==room)continue;const d=Math.hypot(p.x-t.x,p.z-t.z);if(d<t.r&&d<bd&&t.label()){bd=d;best=t;}}
+    if(best)return best;
+    const d=fac.doors.find(d=>d.locked&&Math.abs(p.y-FAC.y-d.y)<3&&Math.hypot(p.x-FAC.x-d.def.x,p.z-d.def.z)<3.4);
+    if(!d)return null;
+    const why=d.def.need(fac.fs);
+    return {label:()=>why?`LOCKED · ${why}`:`UNLOCK ${d.def.sec} DOOR`,use:()=>{
+      if(why){toast(`${d.def.sec} DOOR — ${why}`);return;}
+      if(fac.lock){toast("LOCKDOWN ACTIVE — ALL DOORS SEALED");return;}
+      d.locked=false;fac.fs.unlocked[d.def.id]=true;toast(`${d.def.sec} DOOR UNLOCKED`);
+    }};
+  }
+  function facShowTarget(){
+    const t=fac.target=facFindTarget(),el=$("interaction");
+    el.classList.toggle("active",!!t);$("scanInteraction").classList.remove("active");
+    if(t)el.querySelector("span").textContent=t.label();
+  }
+  function facUse(){const t=facFindTarget();if(!t){toast("NOTHING TO USE HERE");return;}t.use();facShowTarget();}
+
+  /* ---------- research terminal ---------- */
+  function facRecords(){
+    const p=currentPlanet,[a,b,z]=facSpecies(),boss=z.name.split("· ")[1];
+    return [
+      ["LOG 014 · SITE SURVEY",`${fac.poi.name} is sunk into bedrock on ${p.name}. ${p.type}. Gravity ${p.gravity}, atmosphere ${p.atmosphere}. The rock hides our emissions, and it hides us from relief crews as well.`],
+      ["LOG 087 · FIELD BIOLOGY",`Captured specimens of ${a.name}${b.name!==a.name?` and ${b.name}`:""} adapt to artificial light within days. Two have learned how the automatic doors work.`],
+      ["LOG 151 · SPECIMEN ZERO",`The ${boss} in containment has stopped sleeping. It watches the override console. Dr. Imre dropped the red keycard inside the chamber, and nobody has volunteered to fetch it.`],
+      ["LOG 203 · FINAL ENTRY","Reactor pressure is drifting and the regulators vent if they are not engaged together. Any bulk copy of this archive will trip the lockdown. If you are reading this: copy it anyway."]
+    ];
+  }
+  function facTerminalHTML(){
+    if(!fac.inside)return `<div class="eyebrow">TERMINAL</div><h2>NO CONNECTION</h2>`;
+    const fs=fac.fs;
+    let h=`<div class="eyebrow" style="color:#7fb4ff">RESEARCH TERMINAL / ${currentPlanet.name}</div><h2>${fac.poi.name}</h2><p class="sub">Scientific records recovered from the site archive.</p>`;
+    facRecords().forEach(([t,body],i)=>{h+=fs.read.has(i)?`<div class="log-card fac-log"><b>${t}</b><p class="sub">${body}</p></div>`
+      :`<div class="modal-row"><div>${t}<small>Encrypted record</small></div><button data-fac="read${i}">READ</button></div>`;});
+    h+=`<div class="modal-row"><div>Full research archive<small>${fs.downloaded?"Copied to your suit.":"⚠ Copying it triggers an emergency lockdown."}</small></div><button data-fac="download" ${fs.downloaded||fac.lock?"disabled":""}>${fs.downloaded?"COPIED":"DOWNLOAD"}</button></div>`;
+    return h;
+  }
+  function bindFacilityPanel(modal){
+    modal.querySelectorAll("[data-fac]").forEach(b=>b.onclick=()=>{
+      const k=b.dataset.fac,fs=fac.fs;if(!fac.inside)return;
+      if(k==="download"){closePanel();facStartLockdown();return;}
+      const i=Number(k.slice(4)),rec=facRecords()[i];
+      if(!fs.read.has(i)){
+        fs.read.add(i);
+        state.discoveries.push({kind:"record",name:rec[0],customName:rec[0],planet:currentPlanet.name,position:fac.poi.name,date:new Date().toLocaleDateString()});
+        $("scanCount").textContent=`${state.discoveries.length} LOGGED`;toast(`${rec[0]} — ADDED TO LOGBOOK`);
+      }
+      openPanel("terminal");
+    });
+  }
+
+  /* ---------- lockdown & reactor ---------- */
+  function facStartLockdown(){
+    if(fac.lock||fac.fs.downloaded)return;
+    fac.lock={t:FAC.lockT};camShake=Math.max(camShake,0.5);
+    toast("⚠ EMERGENCY LOCKDOWN — DOORS SEALED · SECURITY SENTINELS DEPLOYED");
+  }
+  function facEndLockdown(){
+    fac.lock=null;fac.fs.downloaded=true;
+    spawnPickup("Weapon Mod",playerRoot.position.add(new V3(0,1.5,0)),1);
+    toast("LOCKDOWN LIFTED — RESEARCH ARCHIVE COPIED · WEAPON MOD FABRICATED");
+  }
+  function facResetRegs(){
+    fac.fs.regs=[false,false,false];fac.regLamps.forEach(l=>{if(fac.mats&&!l.isDisposed())l.material=fac.mats.red;});
+  }
+  function facObjective(){
+    const f=fac.fs;
+    if(fac.lock)return [`SURVIVE THE LOCKDOWN — ${Math.ceil(fac.lock.t)} S OR DESTROY BOTH SENTINELS`,null];
+    if(fac.meltT>0)return [`ENGAGE ALL 3 REGULATORS — VENTING IN ${Math.ceil(fac.meltT)} S`,"reactor"];
+    if(!f.power)return ["RESTORE MAIN POWER — POWER CONTROL, EAST","power"];
+    if(!f.blue)return ["FIND THE BLUE KEYCARD — CREW QUARTERS, WEST","crew"];
+    if(!f.unlocked.sStair)return ["UNLOCK THE STAIRWELL — NORTH OF THE SECURITY HUB","stairs"];
+    if(!f.downloaded)return ["COPY THE ARCHIVE AT THE RESEARCH TERMINAL — SUBLEVEL","lab"];
+    if(!f.reactor)return ["STABILISE THE REACTOR — SUBLEVEL, WEST","reactor"];
+    if(!f.red)return [f.released?"RECOVER THE RED KEYCARD FROM THE CHAMBER":"OVERRIDE CONTAINMENT — SUBLEVEL, EAST","contain"];
+    if(!f.complete)return ["OPEN THE SPECIMEN VAULT — SUBLEVEL, NORTH","vault"];
+    return ["FACILITY CLEARED — LEAVE BY THE AIRLOCK (SERVICE LIFT IN THE VAULT)","lobby"];
+  }
+
+  /* ---------- per frame ---------- */
+  function updateFacility(dt){
+    if(!fac.inside){ // stream the interior in and out by distance
+      fac.checkT-=dt;if(fac.checkT>0||fac.busy)return;fac.checkT=0.5;
+      const poi=pois.find(q=>q.kind==="research");if(!poi)return;
+      const p=activePos(),d=Math.hypot(p.x-poi.pos.x,p.z-poi.pos.z),alt=state.flying?shipAlt():0;
+      if(fac.poi!==poi&&d<FAC.approach&&alt<70)facBuild(poi).catch(()=>{});
+      else if(fac.poi&&(d>FAC.release||alt>160))facUnload();
+      return;
+    }
+    const fs=fac.fs;
+    facUpdateDoors(dt);facVisibility();
+    fac.spawns.forEach((s,i)=>{if(!s.m&&!fs.killed.has(s.id)&&fac.vis.has(s.room)&&(!s.when||s.when(fs)))facSpawn(s,i);});
+    if(fac.lock&&!state.dead){
+      fac.lock.t-=dt;
+      const wave=fac.spawns.filter(s=>s.id.startsWith("labW"));
+      if(fac.lock.t<=0||wave.every(s=>fs.killed.has(s.id)))facEndLockdown();
+    }
+    if(fac.meltT>0){
+      fac.meltT-=dt;
+      if(fac.meltT<=0){
+        fac.meltT=0;facResetRegs();fxBlast(fac.core.getAbsolutePosition().clone(),5);
+        if(fac.cur.def.id==="reactor")damagePlayer(25,"REACTOR VENTING");
+        toast("REACTOR VENTED — REGULATORS RESET, TRY AGAIN");
+      }
+    }
+    for(const k in fac.cards){const c=fac.cards[k];c.rotation.y=time*1.4;}
+    if(fac.core){const s=1+Math.sin(time*(fs.reactor?1.5:7))*(fs.reactor?0.03:0.09);fac.core.scaling.set(s,s*1.5,s);}
+    fac.hudT-=dt;
+    if(fac.hudT<=0){
+      fac.hudT=0.25;
+      const el=facEl("facHud","fac-hud"),r=fac.cur.def,left=fac.spawns.length-fs.killed.size;
+      const html=`<b>${fac.poi.name}</b><span>${r.name} · ${playerRoot.position.y<FAC.y-3.5?"SUBLEVEL 2":"LEVEL 1"}</span><p>${facObjective()[0]}</p>
+        <small><i class="${fs.power?"ok":"bad"}">POWER</i><i class="${fs.reactor?"ok":"bad"}">REACTOR</i><i class="${fs.blue?"blue":""}">BLUE CARD</i><i class="${fs.red?"red":""}">RED CARD</i><i>HOSTILES ${left}</i></small>`;
+      if(html!==fac.hudHtml){fac.hudHtml=html;el.innerHTML=html;}
+      if($("sectorReadout"))$("sectorReadout").textContent=`${r.name} / ${currentPlanet.name}`;
+      $("game-shell").classList.toggle("fac-alarm",!!fac.lock||fac.meltT>0);
+    }
+  }
+  // Runs after the sky, weather and space passes so interior light and fog win
+  function updateFacilityLate(){
+    if(!fac.inside)return;
+    const fs=fac.fs,M=fac.mats,alarm=fac.lock||fac.meltT>0,pulse=0.5+0.5*Math.sin(time*6),C=(r,g,b)=>new BABYLON.Color3(r,g,b);
+    scene.fogDensity=0.014;scene.fogColor=C(0.02,0.03,0.04);scene.clearColor.set(0,0,0,1);
+    hemi.diffuse=alarm?C(1,0.55,0.5):C(0.85,0.93,1);hemi.groundColor=C(0.2,0.22,0.25);
+    hemi.intensity=gear.binoOn&&gear.binoMode===1?1.5:fs.power?0.5:0.2;
+    M.Light.emissiveColor=alarm?C(0.35+0.65*pulse,0.08,0.06):fs.power?C(0.88,0.97,1):C(0.32,0.2,0.08);
+    M.core.emissiveColor=fs.reactor?C(0.35,0.85,1):C(1,0.35+0.2*pulse,0.1);
+    // two roving lights: this room, and the nearest other room in view
+    const cur=fac.cur.def,p=playerRoot.position,mid=r=>[r.x+r.w/2,r.z+r.d/2];
+    const other=[...fac.vis].filter(id=>id!==cur.id).map(id=>fac.rooms[id].def).sort((a,b)=>{const A=mid(a),B=mid(b);return Math.hypot(A[0]+FAC.x-p.x,A[1]-p.z)-Math.hypot(B[0]+FAC.x-p.x,B[1]-p.z);})[0];
+    [cur,other].forEach((r,i)=>{
+      const l=fac.lights[i];if(!l)return;if(!r){l.intensity=0;return;}
+      const [x,z]=mid(r),rx=r.id==="reactor";
+      l.position.set(FAC.x+x,r.ramp?p.y+3.6:FAC.y+r.y+FAC.h-0.9,r.ramp?p.z:z);
+      l.diffuse=alarm?C(1,0.25+0.2*pulse,0.18):rx?(fs.reactor?C(0.55,0.9,1):C(1,0.6,0.3)):fs.power?C(0.92,0.97,1):C(1,0.68,0.38);
+      l.intensity=alarm?0.45+0.45*pulse:fs.power?0.85:0.32;
+    });
+    const c=$("coords");if(c)c.textContent=p.y<FAC.y-3.5?"SUBLEVEL 2":"LEVEL 1";
+  }
+  // Minimap replacement: rooms you've seen, doors, hostiles in view and the objective, heading-up
+  function drawFacilityRadar(ctx,W,H){
+    const cx=W/2,cy=H/2,R=W/2-2,p=playerRoot.position,k=R/27,a=camState.yaw,co=Math.cos(a),si=Math.sin(a),fs=fac.fs;
+    const pt=(x,z)=>{const dx=x-(p.x-FAC.x),dz=z-p.z;return [cx+(dx*co-dz*si)*k,cy-(dx*si+dz*co)*k];};
+    ctx.clearRect(0,0,W,H);ctx.save();ctx.beginPath();ctx.arc(cx,cy,R,0,Math.PI*2);ctx.clip();
+    ctx.fillStyle="#06141a";ctx.fillRect(0,0,W,H);
+    const goal=facObjective()[1];
+    for(const r of FAC_ROOMS){
+      if(!fs.seen.has(r.id)&&r.id!==goal)continue;
+      ctx.beginPath();[[r.x,r.z],[r.x+r.w,r.z],[r.x+r.w,r.z+r.d],[r.x,r.z+r.d]].forEach(([x,z])=>ctx.lineTo(...pt(x,z)));ctx.closePath();
+      ctx.fillStyle=r.id===goal?"rgba(127,180,255,.3)":r===fac.cur.def?"rgba(140,207,192,.32)":"rgba(140,207,192,.13)";ctx.fill();
+      ctx.strokeStyle="rgba(140,207,192,.55)";ctx.lineWidth=1;ctx.stroke();
+    }
+    fac.doors.forEach(d=>{if(!fs.seen.has(d.def.a)&&!fs.seen.has(d.def.b))return;const [x,y]=pt(d.def.x,d.def.z);ctx.fillStyle=d.locked||fac.lock?"#ef6a5a":"#8CCFC0";ctx.fillRect(x-2.5,y-2.5,5,5);});
+    ctx.fillStyle="#ff6a4a";monsters.forEach(m=>{if(m.dead||!m.fac||!fac.vis.has(m.room))return;const [x,y]=pt(m.root.position.x-FAC.x,m.root.position.z);ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();});
+    if(goal){const r=fac.rooms[goal].def;let [x,y]=pt(r.x+r.w/2,r.z+r.d/2);const d=Math.hypot(x-cx,y-cy);if(d>R-8){x=cx+(x-cx)/d*(R-8);y=cy+(y-cy)/d*(R-8);}ctx.strokeStyle="#7fb4ff";ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.stroke();}
+    ctx.fillStyle="#fff";ctx.beginPath();ctx.moveTo(cx,cy-6);ctx.lineTo(cx+4.5,cy+5);ctx.lineTo(cx,cy+2.5);ctx.lineTo(cx-4.5,cy+5);ctx.closePath();ctx.fill();ctx.restore();
+  }
+  if(location.search.includes("debug"))setTimeout(()=>{if(window.__echo)Object.assign(window.__echo,{fac,FAC,FAC_ROOMS,FAC_DOORS,enterFacility,facUse,facLeave,facUnload,facTeleport,facFindTarget,facObjective,damageMonster,facRay,update});},0);
 
   function hitMarker(){
     hitFlashT=0.16; // flight reticle hit tick

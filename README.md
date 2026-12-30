@@ -131,6 +131,17 @@ Gear runs on batteries that recharge aboard or near the Ranger.
   - Repairs and refuelling draw from both the suit and the hold.
 - **Crafting** (`C` on foot), including Quantum Cores made from Meteor Fragments.
 
+### Research facilities
+- **One enterable research facility per planet.** It is marked on the map from the start. Walk to the entrance bunker and press `G`.
+- **8 rooms on 2 levels**, joined by corridors: Airlock Lobby, Security Hub, Crew Quarters and Power Control above; Research Lab, Reactor Room, Containment Chamber and Specimen Vault below.
+- **Route**: restore power (east) and find the blue keycard (west) → unlock the stairwell → use the research terminal → stabilise the reactor → open containment for the red keycard → open the vault.
+- **Research terminal**: `G` opens four scientific records, which are added to the logbook. Copying the full archive triggers a 45 s **emergency lockdown** with two sentinels.
+- **Reactor**: engage all three coolant regulators within 40 s of the first, or the core vents and they reset.
+- **12 hostiles** (3 security turrets, 3 sentinels, 5 native creatures, 1 contained specimen) and **5 loot containers**.
+- Restoring power also brings life support online and arms the turrets in the Security Hub.
+- Progress is kept until the page is reloaded. Dying returns you to the surface.
+- **Performance**: the interior is built within about 130 m of the entrance and removed beyond 260 m. Only rooms visible through open doors are drawn, and hostiles elsewhere are frozen. Room meshes are shared and instanced; collision uses invisible boxes.
+
 ### Environment & survival
 
 - **Day & night**:
@@ -179,7 +190,7 @@ Tuning constants live in `SHIP_SYS`, `CRUISE`, `SCANNER`, `LOOT_TABLES`, `RAIDER
 | `1` / `2` / `3` / `4` | Pulse Rifle / Plasma Launcher / Rail Lance / Longshot |
 | `R` | Reload (uses Energy Cells) |
 | `E` | Scan nearby specimen |
-| `G` | Collect mineral / harvest flora · search a wreck, cargo pod, facility or fuel depot |
+| `G` | Collect mineral / harvest flora · search a wreck, cargo pod, facility or fuel depot · enter a research facility and use its doors, switches and terminal |
 | `Q` | First / third person |
 | `L` / `P` | Torch on / off |
 | `B` | Binoculars (`N` night vision, `H` thermal, wheel zoom, `E` remote scan, `LMB` GPS, `RMB` map marker) |

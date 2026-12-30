@@ -697,3 +697,21 @@ button.sys-pill.here,button.sys-pill:disabled{cursor:default;opacity:.7}
 .t-bino-bar button.down{transform:scale(.93);background:rgba(110,150,90,.6)}
 #game-shell.bino-touch .t-cluster,#game-shell.bino-touch .t-items{opacity:.25;pointer-events:none}
 #game-shell.bino-touch .t-cluster .t-btn{pointer-events:none}
+/* ---------- Research facilities: interior status card, airlock fade, alarm ---------- */
+.fac-hud{display:none;position:absolute;left:26px;top:172px;width:250px;padding:10px 12px;background:rgba(5,9,11,.78);border:1px solid var(--line);border-left:2px solid #7fb4ff;z-index:3;pointer-events:none;font-size:8px;letter-spacing:1px;color:var(--ice)}
+.fac-hud b{display:block;font:600 13px 'Barlow Condensed',sans-serif;letter-spacing:1.4px;color:#eaf6f1}
+.fac-hud span{color:var(--muted)}
+.fac-hud p{margin:7px 0;font-size:9px;line-height:1.5;color:#bcd6ff}
+.fac-hud small{display:flex;flex-wrap:wrap;gap:4px;font-size:7px}
+.fac-hud i{font-style:normal;padding:2px 5px;border:1px solid var(--line);color:var(--muted)}
+.fac-hud i.ok{color:var(--mint);border-color:var(--mint-dim)}.fac-hud i.bad{color:var(--danger);border-color:rgba(216,117,104,.5)}
+.fac-hud i.blue{color:#7fc0ff;border-color:#4aa0ff}.fac-hud i.red{color:#ff9a8c;border-color:#ff4a3a}
+.in-facility .fac-hud{display:block}
+.in-facility.menu-open .fac-hud,.in-facility.hud-hidden .fac-hud,.in-facility.scoped .fac-hud,.in-facility.bino-on .fac-hud{display:none}
+#game-shell.in-facility .gps-bar,#game-shell.in-facility .scan-strip,#game-shell.in-facility .rad-card,#game-shell.in-facility .planet-beacons{display:none!important}
+.fac-fade{position:absolute;inset:0;z-index:28;display:flex;align-items:center;justify-content:center;background:#020405;color:var(--mint);font-size:10px;letter-spacing:3px;opacity:0;pointer-events:none;transition:opacity .35s}
+.fac-fade.on{opacity:1}
+.fac-alarm .fac-hud{border-left-color:#ff4a3a}.fac-alarm .fac-hud p{color:#ffb0a4}
+.fac-log b{font-size:9px;letter-spacing:1.2px;color:#bcd6ff}.fac-log .sub{margin:6px 0 0}
+#game-shell.touch .fac-hud{left:192px;top:46px;width:190px;padding:6px 8px}
+#game-shell.touch .fac-hud p{font-size:7.5px;margin:4px 0}#game-shell.touch .fac-hud small{display:none}
