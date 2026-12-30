@@ -3383,13 +3383,15 @@
       }
 
       // Thrust, afterburner boost capacitor & airbrake
-      const wantsBoost=!!(keys.ShiftLeft||keys.ShiftRight)&&!!keys.KeyW&&shipPhys.boostEnergy>2&&shipSys.fuel>0;
+      // Hysteresis prevents rapid on/off thruster strobing when holding Shift+W at empty boost.
+      const boostMin=shipPhys.boosting?0.1:20;
+      const wantsBoost=!!(keys.ShiftLeft||keys.ShiftRight)&&!!keys.KeyW&&shipPhys.boostEnergy>boostMin&&shipSys.fuel>0;
       shipPhys.boosting=wantsBoost;
       shipPhys.braking=!!keys.KeyX;
       if(shipPhys.boosting){
-        shipPhys.boostEnergy=Math.max(0,shipPhys.boostEnergy-28*dt);
+        shipPhys.boostEnergy=Math.max(0,shipPhys.boostEnergy-12.5*dt); // ~8s continuous boost (was ~3.5s)
       }else{
-        shipPhys.boostEnergy=Math.min(100,shipPhys.boostEnergy+16*(currentShip().boostRegenMul||1)*dt);
+        shipPhys.boostEnergy=Math.min(100,shipPhys.boostEnergy+18*(currentShip().boostRegenMul||1)*dt);
       }
 
       const pitch=shipRoot.rotation.x,yaw=shipRoot.rotation.y;
@@ -3471,14 +3473,27 @@
     const hdg=(((yaw*180/Math.PI)%360)+360)%360;
     const vsSign=vSpeed>=0?"+":"";
     const gearLabel=shipPhys.autoLanding?"AUTOLAND":shipPhys.autoDescent?"DESCENT":shipPhys.gearDeploy>=0.98?"GEAR":shipPhys.gearDeploy>0.02?(shipPhys.landingGear?"EXTEND":"RETRACT"):"UP";
-    $("flightSpeed").textContent=`${Math.round((cruise.active?cruise.u:spd)*14)} KM/H`;
+    const kmh=Math.round((cruise.active?cruise.u:spd)*14);
+    $("flightSpeed").textContent=`${kmh} KM/H`;
+    if($("flightSpeedSub"))$("flightSpeedSub").textContent=`${kmh} KM/H`;
     $("flightAltitude").textContent=`ALT ${alt.toFixed(0)} M`;
     if($("flightVS"))$("flightVS").textContent=`${vsSign}${vSpeed.toFixed(1)} M/S`;
     if($("flightHeading"))$("flightHeading").textContent=`HDG ${String(Math.round(hdg)).padStart(3,"0")}°`;
     if($("boostBar"))$("boostBar").style.width=`${shipPhys.boostEnergy}%`;
-    if($("flightFuel")){$("flightFuel").textContent=`${Math.round(shipSys.fuel)}%`;$("flightFuel").className=shipSys.fuel<20?"crit":"";}
-    if($("flightHull")){$("flightHull").textContent=`${Math.round(shipSys.hull)}%`;$("flightHull").className=shipSys.hull<35?"crit":"";}
+    const fuelPct=Math.round(shipSys.fuel),hullPct=Math.round(shipSys.hull);
+    if($("flightFuel")){$("flightFuel").textContent=`${fuelPct}%`;$("flightFuel").className=shipSys.fuel<20?"crit":"";}
+    if($("flightHull")){$("flightHull").textContent=`${hullPct}%`;$("flightHull").className=shipSys.hull<35?"crit":"";}
+    if($("flightFuelBar"))$("flightFuelBar").style.width=`${clamp(shipSys.fuel,0,100)}%`;
+    if($("flightHullBar"))$("flightHullBar").style.width=`${clamp(shipSys.hull,0,100)}%`;
     if($("flightMode"))$("flightMode").textContent=`${shipPhys.autoLevel?"STAB":"FREE"} · ${SHIP_CAM_NAMES[shipPhys.camMode]} · ${gearLabel}`;
+    const fh=$("flightHud");
+    if(fh){
+      fh.classList.toggle("is-boosting",!!shipPhys.boosting);
+      fh.classList.toggle("vs-active",Math.abs(vSpeed)>=0.8);
+      fh.classList.toggle("low-fuel",shipSys.fuel<25);
+      fh.classList.toggle("low-hull",shipSys.hull<45);
+      fh.classList.toggle("is-landing",!!(shipPhys.autoLanding||shipPhys.autoDescent));
+    }
     if($("miniVel"))$("miniVel").textContent=`${Math.round(spd*14)} KM/H`;
     if($("miniAlt"))$("miniAlt").textContent=`${alt.toFixed(0)} M`;
     if($("miniVS"))$("miniVS").textContent=`${vsSign}${vSpeed.toFixed(1)}`;
@@ -3901,7 +3916,10 @@
     if($("gpsArrow"))$("gpsArrow").textContent=arrow;
     if($("gpsTarget")){$("gpsTarget").textContent=tgt.label;$("gpsTarget").style.color=tgt.color;}
     if($("gpsDist"))$("gpsDist").textContent=tgt.interstellar?`${tgt.ly} LY`:dist>=1000?`${(dist/100).toFixed(1)} KM`:`${Math.round(dist)} M`;
-    if($("gpsHeading"))$("gpsHeading").textContent=`HDG ${String(Math.round(hdg)).padStart(3,"0")}°`;
+    if($("gpsHeading")){
+      if(state.flying){const dirs=["N","NE","E","SE","S","SW","W","NW"];$("gpsHeading").textContent=`${dirs[Math.round(hdg/45)%8]} ${String(Math.round(hdg)).padStart(3,"0")}°`;}
+      else $("gpsHeading").textContent=`HDG ${String(Math.round(hdg)).padStart(3,"0")}°`;
+    }
   }
   function drawMinimap(){
     const c=$("minimapCanvas");if(!c||!playerRoot)return;
@@ -6100,7 +6118,7 @@
       ps.blendMode = BABYLON.ParticleSystem.BLENDMODE_STANDARD;
       ps.start();
       thrusterJets.push(ps);
-      thrusterPlumes.push({ root, halo, outer, main, core, ps, sz, idx });
+      thrusterPlumes.push({ root, halo, outer, main, core, ps, sz, idx, curLen: sz * 0.85, curW: 0.75, curHalo: 0.85 });
       shipExhaust.push(halo);
     });
   }
@@ -6109,6 +6127,7 @@
     const boosting = !!shipPhys.boosting || (cruise.active && cruise.over);
     const braking = !!(shipPhys.braking || shipPhys.autoLanding);
     const landed = shipPhys.touchdownTimer >= 0 || (!state.flying);
+    const k = Math.min(1, Math.max(dt, 0.001) * 7.5); // smooth engine spool-up / spool-down
     const power = landed
       ? 0.12
       : clamp(0.42 + spd / 34 + (keys.KeyW ? 0.6 : 0) + (boosting ? 1.2 : 0) + (cruise.active ? 0.8 : 0), 0.2, 3.0);
@@ -6130,37 +6149,47 @@
       glowColor = [0.35, 0.48, 0.75];
     }
     const tm = thrusterMats;
-    tm.outer.emissiveColor.set(...outerColor);
-    tm.main.emissiveColor.set(...mainColor);
-    tm.core.emissiveColor.set(...coreColor);
-    tm.glow.emissiveColor.set(...glowColor);
-    tm.glow.alpha = landed ? 0.2 : boosting ? 0.85 : 0.6;
+    const lerpC3 = (c, t) => c.set(BABYLON.Scalar.Lerp(c.r, t[0], k), BABYLON.Scalar.Lerp(c.g, t[1], k), BABYLON.Scalar.Lerp(c.b, t[2], k));
+    lerpC3(tm.outer.emissiveColor, outerColor);
+    lerpC3(tm.main.emissiveColor, mainColor);
+    lerpC3(tm.core.emissiveColor, coreColor);
+    lerpC3(tm.glow.emissiveColor, glowColor);
+    const targetGlowA = landed ? 0.2 : boosting ? 0.85 : 0.6;
+    tm.glow.alpha = BABYLON.Scalar.Lerp(tm.glow.alpha, targetGlowA, k);
     thrusterPlumes.forEach((plume) => {
       const { halo, outer, main, core, ps, sz, idx } = plume;
-      const flicker = 0.96 + Math.sin(time * (boosting ? 55 : 30) + idx * 2.4) * 0.025 + Math.sin(time * 17 + idx) * 0.015;
-      let length;
-      if (landed) length = sz * 0.10;
-      else if (boosting) length = sz * (3.0 + power * 1.1);
-      else if (braking) length = sz * (1.0 + power * 0.35);
-      else length = sz * (0.85 + power * 0.65);
-      length *= flicker;
-      const baseWidth = landed ? 0.18 : boosting ? 1.18 : braking ? 0.85 : 0.75;
+      // Continuous phase frequency avoids sudden jump when leaving boost
+      const fAmp = boosting ? 0.03 : 0.02;
+      const flicker = 0.97 + Math.sin(time * 36 + idx * 2.4) * fAmp + Math.sin(time * 17 + idx) * 0.012;
+      let targetLen;
+      if (landed) targetLen = sz * 0.10;
+      else if (boosting) targetLen = sz * (3.0 + power * 1.1);
+      else if (braking) targetLen = sz * (1.0 + power * 0.35);
+      else targetLen = sz * (0.85 + power * 0.65);
+      plume.curLen = BABYLON.Scalar.Lerp(plume.curLen ?? targetLen, targetLen, k);
+      const length = plume.curLen * flicker;
+      const targetW = landed ? 0.18 : boosting ? 1.18 : braking ? 0.85 : 0.75;
+      plume.curW = BABYLON.Scalar.Lerp(plume.curW ?? targetW, targetW, k);
+      const baseWidth = plume.curW;
       outer.scaling.set(sz * 0.55 * baseWidth, length, sz * 0.55 * baseWidth);
       main.scaling.set(sz * 0.39 * baseWidth, length * 0.92, sz * 0.39 * baseWidth);
       core.scaling.set(sz * 0.19 * baseWidth, length * 0.78, sz * 0.19 * baseWidth);
       outer.position.z = -length * 0.5;
       main.position.z = -length * 0.46;
       core.position.z = -length * 0.39;
-      const haloScale = landed ? 0.35 : boosting ? 1.25 : 0.85;
-      halo.scaling.setAll(haloScale * flicker);
-      ps.emitRate = landed ? 0 : boosting ? 100 : braking ? 45 : 30;
-      const jetSpeed = landed ? 2 : boosting ? 30 : braking ? 16 : 10;
+      const targetHalo = landed ? 0.35 : boosting ? 1.25 : 0.85;
+      plume.curHalo = BABYLON.Scalar.Lerp(plume.curHalo ?? targetHalo, targetHalo, k);
+      halo.scaling.setAll(plume.curHalo * flicker);
+      const targetRate = landed ? 0 : boosting ? 100 : braking ? 45 : 30;
+      ps.emitRate = BABYLON.Scalar.Lerp(ps.emitRate, targetRate, k);
+      const targetJet = landed ? 2 : boosting ? 30 : braking ? 16 : 10;
+      const jetSpeed = BABYLON.Scalar.Lerp(-ps.direction1.z || targetJet, targetJet, k);
       ps.direction1.set(-0.12, -0.12, -jetSpeed);
       ps.direction2.set(0.12, 0.12, -jetSpeed * 1.15);
       ps.minLifeTime = 0.08;
-      ps.maxLifeTime = boosting ? 0.20 : 0.14;
+      ps.maxLifeTime = BABYLON.Scalar.Lerp(ps.maxLifeTime, boosting ? 0.20 : 0.14, k);
       ps.minEmitPower = 0.3;
-      ps.maxEmitPower = boosting ? 0.9 : 0.55;
+      ps.maxEmitPower = BABYLON.Scalar.Lerp(ps.maxEmitPower, boosting ? 0.9 : 0.55, k);
       if (boosting) {
         ps.color1.set(1.0, 0.55, 0.22, 0.65);
         ps.color2.set(0.20, 0.48, 0.85, 0.35);
@@ -8636,23 +8665,34 @@
       touchMove.x=dx/R;touchMove.y=-dy/R;touchMove.mag=Math.min(1,d/R);
       stick.classList.toggle("sprint",!state.flying&&touchMove.mag>0.92);
     };
+    const resetStick=()=>{touchUI.stickId=null;knob.style.transform="";touchMove.x=touchMove.y=touchMove.mag=0;stick.classList.remove("on","sprint");};
+    touchUI.resetStick=resetStick;
     stick.addEventListener("pointerdown",e=>{
-      e.preventDefault();touchUI.stickId=e.pointerId;stick.setPointerCapture(e.pointerId);
+      e.preventDefault();e.stopPropagation();
+      if(touchUI.stickId!==null)return;
+      touchUI.stickId=e.pointerId;
+      try{stick.setPointerCapture(e.pointerId);}catch(_){}
       const r=stick.querySelector(".t-base").getBoundingClientRect();touchUI.cx=r.left+r.width/2;touchUI.cy=r.top+r.height/2;
       stick.classList.add("on");setStick(touchUI.cx,touchUI.cy,e.clientX,e.clientY);
     });
     stick.addEventListener("pointermove",e=>{if(e.pointerId===touchUI.stickId)setStick(touchUI.cx,touchUI.cy,e.clientX,e.clientY);});
-    const endStick=e=>{if(e.pointerId!==touchUI.stickId)return;touchUI.stickId=null;knob.style.transform="";touchMove.x=touchMove.y=touchMove.mag=0;stick.classList.remove("on","sprint");};
-    stick.addEventListener("pointerup",endStick);stick.addEventListener("pointercancel",endStick);
+    const endStick=e=>{if(e.pointerId!==touchUI.stickId)return;resetStick();};
+    stick.addEventListener("pointerup",endStick);stick.addEventListener("pointercancel",endStick);stick.addEventListener("lostpointercapture",endStick);
     // --- look pad (right side of the screen) ---
     const look=$("tLook");
-    look.addEventListener("pointerdown",e=>{if(touchUI.lookId!==null)return;touchUI.lookId=e.pointerId;look.setPointerCapture(e.pointerId);touchUI.lastX=e.clientX;touchUI.lastY=e.clientY;});
+    look.addEventListener("pointerdown",e=>{
+      if(touchUI.lookId!==null)return;
+      touchUI.lookId=e.pointerId;
+      try{look.setPointerCapture(e.pointerId);}catch(_){}
+      touchUI.lastX=e.clientX;touchUI.lastY=e.clientY;
+    });
     look.addEventListener("pointermove",e=>{
       if(e.pointerId!==touchUI.lookId||state.paused)return;
       const k=1.55;applyLook((e.clientX-touchUI.lastX)*k,(e.clientY-touchUI.lastY)*k);touchUI.lastX=e.clientX;touchUI.lastY=e.clientY;
     });
     const endLook=e=>{if(e.pointerId===touchUI.lookId)touchUI.lookId=null;};
-    look.addEventListener("pointerup",endLook);look.addEventListener("pointercancel",endLook);
+    look.addEventListener("pointerup",endLook);look.addEventListener("pointercancel",endLook);look.addEventListener("lostpointercapture",endLook);
+    document.addEventListener("visibilitychange",()=>{if(document.hidden){resetStick();touchUI.lookId=null;}});
     // --- buttons ---
     const press=(b,down,e)=>{
       const k=b.dataset.key;
@@ -9668,8 +9708,17 @@
     {id:"boss",type:"boss",room:"contain",x:29.6,z:69.2},
     {id:"vaultT",type:"turret",room:"vault",x:-4.6,z:96}
   ];
-  const FAC_NAMES={lysara:"MYCELIA RESEARCH STATION",ignis:"CALDERA DEEP LAB",glacies:"PERMAFROST ARCHIVE",sahar:"DUNEFALL INSTITUTE",kora:"CAUSTIC BIOLAB",
-    vespa:"CRATER NINE LABORATORY",aether:"LUMEN SPORE INSTITUTE",boreas:"CRYOSTORM OBSERVATORY",obsidian:"BLACKGLASS COMPLEX"};
+  const FAC_NAMES={
+    lysara:["MYCELIA RESEARCH STATION","VERDANT BIO-VAULT","SPORELIGHT ANNEX"],
+    ignis:["CALDERA DEEP LAB","BASALT CORE FACILITY","ASHEN CONTAINMENT SITE"],
+    glacies:["PERMAFROST ARCHIVE","GLACIER DRILL OUTPOST","FROSTLINE VAULT"],
+    sahar:["DUNEFALL INSTITUTE","SILICA SURVEY BUNKER","SOLAR CREST LAB"],
+    kora:["CAUSTIC BIOLAB","MIRE REFINERY COMPLEX","ACIDVALE RESEARCH HUB"],
+    vespa:["CRATER NINE LABORATORY","OCHRE RIDGE BUNKER","IRONFALL STATION"],
+    aether:["LUMEN SPORE INSTITUTE","TWILIGHT BIO-ARCHIVE","AETHERIC CORE LAB"],
+    boreas:["CRYOSTORM OBSERVATORY","AURORA DEEP STATION","RIMEVALE COMPLEX"],
+    obsidian:["BLACKGLASS COMPLEX","SHARDFIELD ARCHIVE","VOIDCORE LABORATORY"]
+  };
   const TURRET={kind:"turret",name:"Security Turret",tint:"#7a8086",hp:90,height:1.7,radius:0.75,mass:1e6,damage:5,speed:0,aggro:30,shot:"#ff5a4a",anims:{}};
   Object.assign(POI_KINDS,{
     research:{label:"RESEARCH FACILITY",color:"#7fb4ff",verb:"ENTER",glyph:"⌬"},
@@ -9691,32 +9740,46 @@
       regs:[false,false,false],unlocked:{},killed:new Set(),seen:new Set(),read:new Set()});
   }
 
-  /* ---------- surface entrance ---------- */
+  /* ---------- surface entrances (3 independent dungeons per planet) ---------- */
   function buildResearchSite(placed){
     const p=currentPlanet,r=seeded(p.seed*53+7);
-    const s=findSite(r,240,620,2.4,9,placed)||findSite(r,300,1600,8,9,placed);if(!s)return;
-    const yaw=Math.atan2(-s.x,-s.z),c=Math.cos(yaw),sn=Math.sin(yaw); // the door faces the landing zone
-    const W=(lx,lz)=>({x:s.x+lx*c+lz*sn,z:s.z-lx*sn+lz*c});
-    let base=-Infinity;for(const [lx,lz] of [[0,0],[-5,-4],[5,-4],[-5,4],[5,4],[0,6]]){const q=W(lx,lz);base=Math.max(base,heightAt(q.x,q.z));}
-    const root=new BABYLON.TransformNode("research-entrance",scene);root.parent=worldRoot;root.position.set(s.x,base,s.z);root.rotation.y=yaw;
-    const box=(w,h,d,x,y,z,m)=>{const b=BABYLON.MeshBuilder.CreateBox("research-part",{width:w,height:h,depth:d},scene);b.parent=root;b.position.set(x,y,z);b.material=m;b.isPickable=false;return b;};
-    box(12,8,10,0,-3.95,0,PM.metal2);                                   // foundation, hides the slope
-    box(9.6,4.4,6.4,0,2.2,-1,PM.metal);box(10.2,0.5,7,0,4.6,-1,PM.dark); // bunker + roof slab
-    box(4.6,3.8,1.2,0,1.9,2.6,PM.dark);box(2.8,2.9,0.3,0,1.5,3.15,PM.metal2);
-    for(const k of [-1,1]){box(0.22,3,0.2,k*1.6,1.5,3.25,PM.cyan);box(1.2,4.8,1.2,k*4.9,2.4,2.2,PM.dark);}
-    box(3.4,0.2,0.2,0,3.1,3.25,PM.cyan);
-    for(let i=0;i<3;i++)box(3.6,0.5,0.8,0,-0.25-i*0.45,5.3+i*0.75,PM.metal2); // steps
-    box(0.35,13,0.35,-3.6,6.5,-3,PM.metal2);
-    const beacon=BABYLON.MeshBuilder.CreateSphere("research-beacon",{diameter:0.8,segments:8},scene);
-    beacon.parent=root;beacon.position.set(-3.6,13.2,-3);beacon.material=PM.cyan;beacon.isPickable=false;
-    const dome=new BABYLON.TransformNode("research-dome",scene);dome.parent=root;dome.position.set(2,4.8,-1.6);
-    placeModel(SPACE_BASE+"Roof_Radar-transformed.glb",dome,2.6).catch(()=>{});
-    for(let lx=-4;lx<=4;lx+=2)for(let lz=-3;lz<=1;lz+=2){const q=W(lx,lz);addCollider(q.x,q.z,1.35,base+5);}
-    clearFloraNear(s.x,s.z,12);
-    const door=W(0,4.4),out=W(0,8.4);
-    const poi=addPOI({id:`${p.id}:research`,kind:"research",name:FAC_NAMES[p.id],pos:new V3(door.x,base+1,door.z),root,ir:6.5,beacon});
-    poi.exit={x:out.x,z:out.z,yaw};
-    state.discoveredPois.add(poi.id); // the distress beacon is on the map from the start
+    const names=Array.isArray(FAC_NAMES[p.id])?FAC_NAMES[p.id]:[FAC_NAMES[p.id]||"RESEARCH FACILITY"];
+    const RINGS=[[240,620,2.4],[680,1260,3.2],[1260,1880,4.2]];
+    const sitesPlaced=[];
+    for(let idx=0;idx<3;idx++){
+      const [minR,maxR,slope]=RINGS[idx];
+      let s=null;
+      for(let tries=0;tries<6&&!s;tries++){
+        const cand=findSite(r,minR,maxR,slope+tries*1.2,9,placed)||findSite(r,300,2100,8,9,placed);
+        if(cand&&sitesPlaced.every(prev=>Math.hypot(cand.x-prev.x,cand.z-prev.z)>=380))s=cand;
+      }
+      if(!s)continue;
+      placed.push(s);sitesPlaced.push(s);
+      const yaw=Math.atan2(-s.x,-s.z),c=Math.cos(yaw),sn=Math.sin(yaw); // the door faces the landing zone
+      const W=(lx,lz)=>({x:s.x+lx*c+lz*sn,z:s.z-lx*sn+lz*c});
+      let base=-Infinity;for(const [lx,lz] of [[0,0],[-5,-4],[5,-4],[-5,4],[5,4],[0,6]]){const q=W(lx,lz);base=Math.max(base,heightAt(q.x,q.z));}
+      const root=new BABYLON.TransformNode(`research-entrance-${idx}`,scene);root.parent=worldRoot;root.position.set(s.x,base,s.z);root.rotation.y=yaw;
+      const box=(w,h,d,x,y,z,m)=>{const b=BABYLON.MeshBuilder.CreateBox("research-part",{width:w,height:h,depth:d},scene);b.parent=root;b.position.set(x,y,z);b.material=m;b.isPickable=false;return b;};
+      box(12,8,10,0,-3.95,0,PM.metal2);                                   // foundation, hides the slope
+      box(9.6,4.4,6.4,0,2.2,-1,PM.metal);box(10.2,0.5,7,0,4.6,-1,PM.dark); // bunker + roof slab
+      box(4.6,3.8,1.2,0,1.9,2.6,PM.dark);box(2.8,2.9,0.3,0,1.5,3.15,PM.metal2);
+      for(const k of [-1,1]){box(0.22,3,0.2,k*1.6,1.5,3.25,PM.cyan);box(1.2,4.8,1.2,k*4.9,2.4,2.2,PM.dark);}
+      box(3.4,0.2,0.2,0,3.1,3.25,PM.cyan);
+      for(let i=0;i<3;i++)box(3.6,0.5,0.8,0,-0.25-i*0.45,5.3+i*0.75,PM.metal2); // steps
+      box(0.35,13,0.35,-3.6,6.5,-3,PM.metal2);
+      const beacon=BABYLON.MeshBuilder.CreateSphere("research-beacon",{diameter:0.8,segments:8},scene);
+      beacon.parent=root;beacon.position.set(-3.6,13.2,-3);beacon.material=PM.cyan;beacon.isPickable=false;
+      const dome=new BABYLON.TransformNode("research-dome",scene);dome.parent=root;dome.position.set(2,4.8,-1.6);
+      placeModel(SPACE_BASE+"Roof_Radar-transformed.glb",dome,2.6).catch(()=>{});
+      for(let lx=-4;lx<=4;lx+=2)for(let lz=-3;lz<=1;lz+=2){const q=W(lx,lz);addCollider(q.x,q.z,1.35,base+5);}
+      clearFloraNear(s.x,s.z,12);
+      const door=W(0,4.4),out=W(0,8.4);
+      const name=names[idx]||`${names[0]} ${idx+1}`;
+      const id=idx===0?`${p.id}:research`:`${p.id}:research:${idx}`;
+      const poi=addPOI({id,kind:"research",name,pos:new V3(door.x,base+1,door.z),root,ir:6.5,beacon});
+      poi.exit={x:out.x,z:out.z,yaw};
+      state.discoveredPois.add(poi.id); // every facility distress beacon shows on the map from the start
+    }
   }
 
   /* ---------- modular kit ---------- */
@@ -9777,7 +9840,7 @@
   function facBuild(poi){
     if(fac.poi===poi)return fac.loading;
     facUnload();
-    const token=++fac.token,fs=fac.fs=facState(currentPlanet.id);
+    const token=++fac.token,fs=fac.fs=facState(poi.id);
     fac.poi=poi;fac.ready=false;fac.kit={};fac.rooms={};fac.doors=[];fac.things=[];fac.regLamps=[];fac.cards={};fac.visKey="";fac.vis=new Set();fac.lock=null;fac.meltT=0;
     facMaterials();
     fac.root=new BABYLON.TransformNode("facility",scene);fac.root.setEnabled(false);
@@ -9873,11 +9936,11 @@
   }
   function facThing(room,id,x,z,r,label,use,y=0){const t={id,room,x:FAC.x+x,z,r,label,use};fac.things.push(t);return t;}
   function facContents(fs){
-    const M=fac.mats,nodeOf=id=>fac.rooms[id].node,pid=currentPlanet.id;
+    const M=fac.mats,nodeOf=id=>fac.rooms[id].node,siteId=fac.poi.id;
     const lamp=(room,x,y,z,m,s=0.22)=>{const l=BABYLON.MeshBuilder.CreateSphere("fac-lamp",{diameter:s,segments:8},scene);l.parent=nodeOf(room);l.position.set(x,y,z);l.material=m;l.isPickable=false;return l;};
     facThing("lobby","exit",0,1,2.4,()=>"EXIT TO THE SURFACE",()=>facTransit(()=>facLeave(true)));
     FAC_CRATES.forEach(([room,x,z,q,kind,name],i)=>{
-      const poi={id:`${pid}:research:crate${i}`,kind,name,pos:new V3(FAC.x+x,0,z),seed:strSeed(`${pid}:research:crate${i}`),beacon:lamp(room,x,fac.rooms[room].def.y+1.25,z,M.amber)};
+      const poi={id:`${siteId}:crate${i}`,kind,name,pos:new V3(FAC.x+x,0,z),seed:strSeed(`${siteId}:crate${i}`),beacon:lamp(room,x,fac.rooms[room].def.y+1.25,z,M.amber)};
       poi.beacon.setEnabled(!isLooted(poi));
       facThing(room,"crate"+i,x,z,2.6,()=>isLooted(poi)?null:`OPEN ${name}`,()=>{
         openLoot(poi);
@@ -10230,12 +10293,14 @@
 
   /* ---------- per frame ---------- */
   function updateFacility(dt){
-    if(!fac.inside){ // stream the interior in and out by distance
+    if(!fac.inside){ // stream the nearest facility interior in and out by distance
       fac.checkT-=dt;if(fac.checkT>0||fac.busy)return;fac.checkT=0.5;
-      const poi=pois.find(q=>q.kind==="research");if(!poi)return;
-      const p=activePos(),d=Math.hypot(p.x-poi.pos.x,p.z-poi.pos.z),alt=state.flying?shipAlt():0;
+      const sites=pois.filter(q=>q.kind==="research");if(!sites.length)return;
+      const p=activePos(),alt=state.flying?shipAlt():0;
+      let poi=sites[0],d=Infinity;
+      for(const q of sites){const dq=Math.hypot(p.x-q.pos.x,p.z-q.pos.z);if(dq<d){d=dq;poi=q;}}
       if(fac.poi!==poi&&d<FAC.approach&&alt<70)facBuild(poi).catch(()=>{});
-      else if(fac.poi&&(d>FAC.release||alt>160))facUnload();
+      else if(fac.poi&&(fac.poi!==poi?d>FAC.approach:d>FAC.release||alt>160))facUnload();
       return;
     }
     const fs=fac.fs;
@@ -10319,7 +10384,7 @@
     toast(hudHidden?"HUD HIDDEN — PRESS U TO RESTORE":"HUD RESTORED");
   }
   // Combat input: LMB (or T) fires, RMB aims — see the pointer-lock handlers near updateFPWeaponView
-  window.addEventListener("blur",()=>{weaponState.mouseTrigger=false;weaponState.aimHeld=false;Object.keys(keys).forEach(k=>keys[k]=false);});
+  window.addEventListener("blur",()=>{weaponState.mouseTrigger=false;weaponState.aimHeld=false;Object.keys(keys).forEach(k=>keys[k]=false);if(touchUI.resetStick)touchUI.resetStick();touchUI.lookId=null;});
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
   window.addEventListener("keydown",e=>{
     if(e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"))return;

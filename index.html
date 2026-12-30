@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./src/styles.css?v=facility1">
+  <link rel="stylesheet" href="./src/styles.css?v=touchfix1">
   <script src="https://cdn.babylonjs.com/v9.40.0/babylon.js"></script>
   <script src="https://cdn.babylonjs.com/v9.40.0/loaders/babylonjs.loaders.min.js"></script>
 </head>
@@ -173,15 +173,29 @@
     <!-- Flight HUD layer (all ship cameras): gun reticle, heat arc, target lock, lead pip; cockpit adds ladder / tapes -->
     <canvas class="flight-hud-canvas" id="flightHudCanvas"></canvas>
     <div class="flight-hud" id="flightHud">
-      <div class="flight-stats-row">
-        <div class="flight-readout"><small>VELOCITY</small><b id="flightSpeed">0 KM/H</b></div>
-        <div class="flight-readout"><small>ALTITUDE</small><b id="flightAltitude">ALT 0 M</b></div>
-        <div class="flight-readout"><small>V/S</small><b id="flightVS">+0.0 M/S</b></div>
-        <div class="flight-readout"><small>HEADING</small><b id="flightHeading">HDG 180°</b></div>
-        <div class="flight-readout"><small>BOOST</small><div class="flight-meter"><i id="boostBar"></i></div></div>
-        <div class="flight-readout"><small>FUEL</small><b id="flightFuel">80%</b></div>
-        <div class="flight-readout"><small>HULL</small><b id="flightHull">100%</b></div>
-        <div class="flight-readout"><small>SYSTEMS</small><b id="flightMode">STAB · CHASE · GEAR</b></div>
+      <div class="f-status">
+        <div class="flight-readout f-stat f-hull">
+          <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.6 13.5 3.9v3.9c0 3.3-2.3 5.8-5.5 6.8-3.2-1-5.5-3.5-5.5-6.8V3.9z"/></svg></span>
+          <small>HULL</small>
+          <div class="f-bar"><i id="flightHullBar"></i></div>
+          <b id="flightHull">100%</b>
+        </div>
+        <div class="flight-readout f-stat f-fuel">
+          <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 13.5V3a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v10.5M2 13.5h9M10 6h1.6a1.4 1.4 0 0 1 1.4 1.4v3.4a1 1 0 0 0 2 0V5.2L13 3.2"/></svg></span>
+          <small>FUEL</small>
+          <div class="f-bar"><i id="flightFuelBar"></i></div>
+          <b id="flightFuel">80%</b>
+        </div>
+      </div>
+      <div class="flight-stats-row f-info">
+        <div class="flight-readout f-vel"><small>VEL</small><b id="flightSpeed">0 KM/H</b></div>
+        <div class="flight-readout f-alt"><small>ALT</small><b id="flightAltitude">ALT 0 M</b></div>
+        <div class="flight-readout f-hdg"><small>HDG</small><b id="flightHeading">HDG 180°</b></div>
+        <div class="flight-readout f-vs"><small>V/S</small><b id="flightVS">+0.0 M/S</b></div>
+      </div>
+      <div class="f-mode">
+        <div class="flight-readout f-mode-row"><small>MODE</small><b id="flightMode">STAB · CHASE · GEAR</b></div>
+        <div class="flight-readout f-boost-row"><small>BOOST</small><div class="flight-meter"><i id="boostBar"></i></div><span class="f-spd-mini" id="flightSpeedSub">0</span></div>
       </div>
       <div class="flight-controls">W/S THRUST · SHIFT BOOST · X BRAKE · A/D YAW · ↑/↓ PITCH · Q/E ROLL · SPACE CLIMB · C/CTRL DESCEND · R AUTO-DESCENT · B GEAR · LMB FIRE · RMB LOCK/TRACK · TAB CYCLE · Z UNLOCK · V CAM · L STAB · H PULSE · F LAND · G DOCK · N SCANNER DOCK · K SHIP</div>
     </div>
@@ -261,6 +275,6 @@
     <div class="boot-screen" id="bootScreen"><div class="boot-logo">E</div><div class="boot-title">ECHOVERSE</div><div class="boot-sub">INITIALISING FRONTIER SYSTEMS</div><div class="boot-line"><i></i></div><small>PROCEDURAL TERRAIN // SURVEY NODE 07</small></div>
     <div class="pause-screen hidden" id="pauseScreen"><div class="pause-box" id="pauseMain"><div class="eyebrow">SYSTEM PAUSED</div><h2>TAKE A BREATH,<br>EXPLORER.</h2><p>Your expedition is on hold.</p><button class="primary-btn" id="resumeBtn">RESUME EXPEDITION</button><button class="ghost-btn" id="settingsBtn">⚙ SETTINGS · ENVIRONMENT &amp; WEATHER</button></div><div class="settings-box hidden" id="settingsBox"></div></div>
   </main>
-  <script src="./src/game.js?v=facility2"></script>
+  <script src="./src/game.js?v=dungeons1"></script>
 </body>
 </html>

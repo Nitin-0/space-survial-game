@@ -541,7 +541,7 @@
 #game-shell.touch.flying .scan-hud{top:104px!important}
 #game-shell.touch .ck-dash{height:22%}
 /* --- joystick --- */
-.t-stick{position:absolute;left:calc(22px + var(--sl));bottom:calc(18px + var(--sb));width:150px;height:150px;touch-action:none;z-index:2}
+.t-stick{position:absolute;left:calc(36px + var(--sl));bottom:calc(18px + var(--sb));width:150px;height:150px;touch-action:none;z-index:2}
 .t-base{position:absolute;left:11px;top:11px;width:128px;height:128px;border-radius:50%;border:1px solid rgba(182,221,211,.28);background:radial-gradient(circle,rgba(9,26,32,.35),rgba(9,26,32,.6));backdrop-filter:blur(3px)}
 .t-base i{position:absolute;width:6px;height:6px;border-top:1.5px solid rgba(214,232,226,.45);border-left:1.5px solid rgba(214,232,226,.45)}
 .t-base i:nth-child(1){left:59px;top:8px;transform:rotate(45deg)}.t-base i:nth-child(2){right:8px;top:59px;transform:rotate(135deg)}
@@ -715,3 +715,161 @@ button.sys-pill.here,button.sys-pill:disabled{cursor:default;opacity:.7}
 .fac-log b{font-size:9px;letter-spacing:1.2px;color:#bcd6ff}.fac-log .sub{margin:6px 0 0}
 #game-shell.touch .fac-hud{left:192px;top:46px;width:190px;padding:6px 8px}
 #game-shell.touch .fac-hud p{font-size:7.5px;margin:4px 0}#game-shell.touch .fac-hud small{display:none}
+
+/* =====================================================================
+   Spaceship Flight HUD — Minimal Clutter-Reduced Layout (desktop only)
+   Scoped strictly to .flying:not(.touch):not(.cam-cockpit).
+   Leaves on-foot, binocular, cockpit, and touch HUDs untouched.
+   ===================================================================== */
+#game-shell.flying:not(.touch):not(.cam-cockpit) .left-stack{display:none!important}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .topbar{height:56px;padding:0 26px;background:linear-gradient(180deg,rgba(5,9,11,.55),transparent);border-bottom:0}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .topbar .system-readout #clock,
+#game-shell.flying:not(.touch):not(.cam-cockpit) .topbar .system-readout #envReadout,
+#game-shell.flying:not(.touch):not(.cam-cockpit) .topbar .system-readout i,
+#game-shell.flying:not(.touch):not(.cam-cockpit) .topbar .live-dot{display:none!important}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .topbar .system-readout{margin-left:auto;margin-right:10px;font-size:9px;letter-spacing:1.4px;color:var(--ice)}
+
+/* Top-center: slim horizontal navigation compass strip */
+#game-shell.flying:not(.touch):not(.cam-cockpit):not(.cruising):not(.hyperspace):not(.hud-hidden):not(.menu-open) .gps-bar{
+  display:flex!important;
+  top:16px;
+  gap:9px;
+  padding:4px 14px;
+  background:rgba(5,9,11,.42);
+  border:0;
+  border-bottom:1px solid rgba(140,207,192,.32);
+  border-radius:0;
+  font:500 8.5px 'IBM Plex Mono',monospace;
+  letter-spacing:1.1px;
+  color:var(--ice);
+  box-shadow:none;
+}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .gps-bar .gps-tag{display:none}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .gps-bar i{height:9px;background:var(--line)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .gps-bar .gps-arrow{color:var(--gold);min-width:auto;font-size:8.5px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .gps-bar b{color:var(--ice);font-weight:500}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .gps-bar #gpsDist{color:var(--mint)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .gps-bar #gpsHeading{color:var(--muted)}
+
+/* Environmental warnings / alerts sit cleanly beneath the thin nav strip */
+#game-shell.flying:not(.touch):not(.cam-cockpit) .scan-hud{top:56px;bottom:auto;flex-direction:column}
+
+/* Top-right: slightly smaller circular radar + battery underneath */
+#game-shell.flying:not(.touch):not(.cam-cockpit) .right-stack{top:58px;right:26px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .radar-wrap{width:104px;height:104px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .minimap-btn{width:94px;height:94px;border-color:rgba(140,207,192,.38);background:rgba(5,9,11,.48)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .rad-card{font-size:7px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .scan-dev{margin-top:6px}
+
+/* Full-screen transparent overlay container for compact corner flight modules */
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-hud{
+  position:absolute;
+  inset:0;
+  left:0;
+  top:0;
+  transform:none;
+  min-width:0;
+  max-width:none;
+  width:100%;
+  height:100%;
+  padding:0;
+  background:none;
+  border:0;
+  box-shadow:none;
+  pointer-events:none;
+  z-index:4;
+}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-controls{display:none!important}
+
+/* Top-left: compact Hull & Fuel bars (replaces large Exosuit Status panel in flight) */
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-status{
+  position:absolute;
+  top:64px;
+  left:26px;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  width:168px;
+  padding:7px 10px;
+  background:rgba(5,9,11,.34);
+  border:1px solid rgba(36,59,56,.65);
+  border-left:1px solid var(--mint-dim);
+  border-radius:1px;
+}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-stat{
+  display:grid;
+  grid-template-columns:13px 1fr 30px;
+  align-items:center;
+  gap:7px;
+  min-width:0;
+}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-stat small{display:none}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-ico{display:grid;place-items:center;color:var(--mint);opacity:.9}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-fuel .f-ico{color:var(--gold)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-bar{height:3px;background:rgba(36,59,56,.7);border-radius:1px;overflow:hidden}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-bar i{display:block;height:100%;width:100%;background:var(--mint);transition:width .2s,background-color .2s}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-fuel .f-bar i{background:var(--gold)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-stat b{font:500 9.5px 'IBM Plex Mono',monospace;color:var(--ice);text-align:right;letter-spacing:.2px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-hud.low-hull .f-hull .f-ico,
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-hud.low-hull .f-hull b{color:var(--danger)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-hud.low-hull .f-hull .f-bar i{background:var(--danger)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-hud.low-fuel .f-fuel .f-ico,
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-hud.low-fuel .f-fuel b{color:var(--danger)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-hud.low-fuel .f-fuel .f-bar i{background:var(--danger)}
+
+/* Bottom-left: minimal Velocity / Altitude / Heading (+ contextual V/S during climb/descent) */
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-info{
+  position:absolute;
+  bottom:22px;
+  left:26px;
+  display:flex;
+  align-items:center;
+  flex-wrap:nowrap;
+  gap:16px;
+  padding:7px 12px;
+  background:rgba(5,9,11,.36);
+  border:1px solid rgba(36,59,56,.7);
+  border-left:1px solid var(--mint-dim);
+  border-radius:1px;
+}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-info .flight-readout{min-width:0;gap:2px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-info .flight-readout small{font-size:6.5px;letter-spacing:1.2px;color:var(--muted)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-info .flight-readout b{font:500 10.5px 'IBM Plex Mono',monospace;color:var(--ice);letter-spacing:.3px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-info .f-vs{opacity:0;max-width:0;overflow:hidden;margin-left:-16px;transition:opacity .22s ease,max-width .22s ease,margin-left .22s ease}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-hud.vs-active .f-info .f-vs{opacity:1;max-width:90px;margin-left:0}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-info .f-vs b{color:var(--mint)}
+
+/* Bottom-right: compact Flight Mode, Boost status & minimal speed */
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-mode{
+  position:absolute;
+  bottom:22px;
+  right:26px;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:5px;
+  min-width:152px;
+  padding:7px 12px;
+  background:rgba(5,9,11,.36);
+  border:1px solid rgba(36,59,56,.7);
+  border-right:1px solid var(--mint-dim);
+  border-radius:1px;
+}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-mode .flight-readout{min-width:0;align-items:flex-end;gap:2px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-mode-row small{display:none}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-mode-row b{font:500 9px 'IBM Plex Mono',monospace;letter-spacing:1.1px;color:var(--mint)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-hud.is-landing .f-mode-row b{color:var(--gold)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-boost-row{flex-direction:row;align-items:center;gap:8px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-boost-row small{font-size:6.5px;letter-spacing:1px;color:var(--muted)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-boost-row .flight-meter{width:68px;height:3px;margin:0;background:rgba(36,59,56,.72);border-radius:1px;overflow:hidden}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-boost-row .flight-meter i{background:var(--mint-dim);transition:width .1s,background-color .15s}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-hud.is-boosting .f-boost-row .flight-meter i{background:var(--mint)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-hud.is-boosting .f-boost-row small{color:var(--mint)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .f-spd-mini{font:500 8.5px 'IBM Plex Mono',monospace;color:var(--muted);min-width:44px;text-align:right;white-space:nowrap}
+
+/* Keep prompts and toasts subtle and clear of the ship silhouette */
+#game-shell.flying:not(.touch):not(.cam-cockpit) .flight-prompt{bottom:78px;padding:5px 12px;font-size:8.5px;background:rgba(5,9,11,.62);border-color:rgba(36,59,56,.85)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .toast{top:74px;padding:6px 13px;font-size:8.5px;background:rgba(5,9,11,.74);border-color:var(--line)}
+#game-shell.touch .flight-hud{flex-direction:row;align-items:center;gap:10px}
+#game-shell.touch .f-status,#game-shell.touch .f-mode{display:flex;align-items:center;gap:10px}
+#game-shell.touch .f-ico,#game-shell.touch .f-bar,#game-shell.touch .f-spd-mini,#game-shell.touch .f-mode{display:none!important}
