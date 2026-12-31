@@ -73,6 +73,16 @@ Gear runs on batteries that recharge aboard or near the Ranger.
   - With empty tanks the main engines cut out (reserve thrusters still autoland).
   - Load Fuel Cells from the ship panel (`K`).
 
+### Ship operations & safety
+- **Boarding** (`F`, or walk up the ramp) puts you in the cockpit with the engines off. The ship stays parked until you start it.
+- **Startup**: wait for the systems to boot, close the hatch (`Y`), start the engine (`Enter`), then climb with `Space`.
+- **Engine states**: off, starting, running, shutting down. The engine can only be stopped on the ground.
+- **Hatch states**: open, closing, closed / locked. You can start and take off with it open, but you get a red alarm, wind, camera shake and rattling gear. The pulse drive, cruise and hyperjump need it closed.
+- **Cabin**: `0` leaves the pilot seat and `F` takes it again. The ship holds its course while you walk around.
+- **Falling out**: walking or jumping through an open hatch in flight drops you out at the ship's speed, and the ship flies on. Hold `Space` for suit thrusters (they burn Energy Cells) or press `Enter` to recall the ship, which catches you or lands beside you.
+- **Landing** (`F`) keeps you aboard. Press `F` again to exit; a closed hatch opens first.
+- On phones these are buttons in the ship panel, and also in the ☰ menu.
+
 ### Travel & navigation
 
 - **Inside a system**:
@@ -208,6 +218,9 @@ Tuning constants live in `SHIP_SYS`, `CRUISE`, `SCANNER`, `LOOT_TABLES`, `RAIDER
 | Input | Action |
 |---|---|
 | `W` / `S` | Forward / reverse thrust |
+| `Enter` | Engine start / stop (on foot: recall the ship after falling out) |
+| `Y` | Open / close the cabin hatch |
+| `0` | Leave / take the pilot seat |
 | `Shift + W` | Afterburner boost |
 | `X` | Airbrake & hover stabiliser |
 | `A` / `D` (`←` / `→`) | Yaw & bank turn |

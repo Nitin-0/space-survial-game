@@ -7,10 +7,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#07111a">
   <title>ECHOVERSE — Frontier Survey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2307111a'/%3E%3Cpath d='M9 8h14v3H12v4h9v3h-9v4h11v3H9z' fill='%238ccfc0'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./src/styles.css?v=touchfix1">
+  <link rel="stylesheet" href="./src/styles.css?v=cabin2">
   <script src="https://cdn.babylonjs.com/v9.40.0/babylon.js"></script>
   <script src="https://cdn.babylonjs.com/v9.40.0/loaders/babylonjs.loaders.min.js"></script>
 </head>
@@ -87,7 +88,6 @@
       <div class="panel scanner-card">
         <div class="scanner-head"><span>RADAR / SCAN ARRAY</span><span id="scannerState">STANDBY</span></div>
         <div class="radar-wrap">
-          <span class="rad-card rad-n">N</span><span class="rad-card rad-e">E</span><span class="rad-card rad-s">S</span><span class="rad-card rad-w">W</span>
           <button type="button" class="minimap-btn" id="minimapBtn" title="Open Surface Map (M)">
             <canvas id="minimapCanvas" width="144" height="144"></canvas>
           </button>
@@ -102,6 +102,22 @@
     </section>
 
     <div class="flight-prompt" id="flightPrompt"><kbd>F</kbd> BOARD RANGER SURVEYOR</div>
+    <!-- Ranger Preflight / Hatch & Engine Safety HUD -->
+    <div class="preflight-hud hidden" id="preflightHud" role="region" aria-label="Ranger Safety Systems">
+      <div class="pf-head"><b>RANGER SURVEYOR</b><span id="pfSysState">SYSTEM ONLINE</span></div>
+      <div class="pf-grid">
+        <div class="pf-cell"><small>CABIN HATCH</small><b id="pfHatchState" class="pf-warn">OPEN</b></div>
+        <div class="pf-cell"><small>MAIN ENGINES</small><b id="pfEngineState" class="pf-dim">OFF</b></div>
+      </div>
+      <div class="pf-alert hidden" id="pfAlert"><b id="pfAlertTitle">HATCH WARNING</b><span id="pfAlertText">Cabin hatch unsecured. Close hatch before atmospheric ascent.</span></div>
+      <div class="pf-btns">
+        <button type="button" id="pfHatchBtn" class="pf-btn">CLOSE HATCH</button>
+        <button type="button" id="pfEngineBtn" class="pf-btn primary">START ENGINE</button>
+        <button type="button" id="pfSeatBtn" class="pf-btn">LEAVE SEAT</button>
+        <button type="button" id="pfExitBtn" class="pf-btn">EXIT SHIP</button>
+      </div>
+    </div>
+    <button type="button" class="recall-fab hidden" id="recallFab">▲ RECALL RANGER</button>
     <div id="planetBeacons" class="planet-beacons"></div>
     <div id="warpFlash" class="warp-flash"></div>
 
@@ -135,6 +151,7 @@
         <path d="M0,700 C360,646 1240,646 1600,700" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="1.5"/>
       </svg>
       <div class="ck-glass"></div>
+      <svg class="ck-loose" id="ckLoose" viewBox="0 0 40 130" aria-hidden="true"><path d="M20 0V78" stroke="#59646a" stroke-width="1.6"/><rect x="9" y="78" width="22" height="36" rx="4" fill="#b08a4a" stroke="#2a2113"/><path d="M14 90h12M14 97h12M14 104h7" stroke="#3a2d17" stroke-width="2"/></svg>
 
       <div class="ck-dash" id="ckDash">
         <section class="ck-pane ck-left">
@@ -275,6 +292,6 @@
     <div class="boot-screen" id="bootScreen"><div class="boot-logo">E</div><div class="boot-title">ECHOVERSE</div><div class="boot-sub">INITIALISING FRONTIER SYSTEMS</div><div class="boot-line"><i></i></div><small>PROCEDURAL TERRAIN // SURVEY NODE 07</small></div>
     <div class="pause-screen hidden" id="pauseScreen"><div class="pause-box" id="pauseMain"><div class="eyebrow">SYSTEM PAUSED</div><h2>TAKE A BREATH,<br>EXPLORER.</h2><p>Your expedition is on hold.</p><button class="primary-btn" id="resumeBtn">RESUME EXPEDITION</button><button class="ghost-btn" id="settingsBtn">⚙ SETTINGS · ENVIRONMENT &amp; WEATHER</button></div><div class="settings-box hidden" id="settingsBox"></div></div>
   </main>
-  <script src="./src/game.js?v=dungeons1"></script>
+  <script src="./src/game.js?v=cabin4"></script>
 </body>
 </html>

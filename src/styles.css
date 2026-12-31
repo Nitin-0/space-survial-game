@@ -37,6 +37,29 @@
 .planet-beacon.locked small{color:#a8f0da}
 .warp-flash{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:8;background:radial-gradient(circle at center,rgba(220,250,255,.95),rgba(70,190,220,.55) 45%,rgba(5,18,26,.9) 100%);transition:opacity .55s ease}
 .warp-flash.active{opacity:1;transition:opacity .12s ease}
+/* ---- Ranger Preflight / Hatch & Engine Safety HUD ---- */
+.preflight-hud{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);width:min(360px,92vw);padding:11px 14px;background:rgba(5,14,18,.88);border:1px solid rgba(140,207,192,.38);border-radius:4px;z-index:18;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-family:'IBM Plex Mono',monospace;pointer-events:auto;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+.preflight-hud.warn{border-color:rgba(217,174,104,.75)}
+.preflight-hud.danger{border-color:rgba(239,106,90,.9);animation:pfPulse 1.1s ease-in-out infinite}
+@keyframes pfPulse{0%,100%{box-shadow:0 12px 32px rgba(0,0,0,.45),0 0 0 0 rgba(239,106,90,.2)}50%{box-shadow:0 12px 32px rgba(0,0,0,.45),0 0 22px 2px rgba(239,106,90,.42)}}
+.pf-head{display:flex;justify-content:space-between;align-items:center;font-size:9px;letter-spacing:1.4px;color:var(--ice);margin-bottom:8px}
+.pf-head span{font-size:7.5px;color:var(--mint)}
+.pf-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.pf-cell{padding:6px 8px;border:1px solid rgba(140,207,192,.18);background:rgba(0,0,0,.28)}
+.pf-cell small{display:block;font-size:6.8px;letter-spacing:1px;color:var(--muted);margin-bottom:2px}
+.pf-cell b{font-size:10px;letter-spacing:.9px;color:var(--mint)}
+.pf-cell b.pf-warn{color:var(--gold)}.pf-cell b.pf-danger{color:#ff6a55}.pf-cell b.pf-dim{color:#9eb5ae}
+.pf-alert{margin-bottom:8px;padding:6px 8px;border-left:2px solid var(--gold);background:rgba(217,174,104,.1);font-size:7.5px;line-height:1.4;color:#f3dca6}
+.pf-alert.danger{border-left-color:#ff5a45;background:rgba(239,106,90,.14);color:#ffd2cc}
+.pf-alert b{display:block;letter-spacing:1.2px;font-size:8px;margin-bottom:2px}
+.pf-btns{display:flex;gap:6px}
+.pf-btn{flex:1;padding:7px 8px;border:1px solid rgba(140,207,192,.45);background:rgba(140,207,192,.12);color:#e8f6f0;font:600 8px 'IBM Plex Mono',monospace;letter-spacing:1px;cursor:pointer;border-radius:2px;white-space:nowrap}
+.pf-btn:hover:not(:disabled){background:rgba(140,207,192,.26);border-color:var(--mint)}
+.pf-btn.primary{border-color:#d9ae68;background:rgba(217,174,104,.18);color:#fff1cf}
+.pf-btn.primary.running{border-color:#ef7a5f;background:rgba(239,122,95,.2);color:#ffe0d8}
+.pf-btn:disabled{opacity:.38;cursor:not-allowed}
+.recall-fab{position:absolute;left:50%;bottom:136px;transform:translateX(-50%);padding:10px 18px;border:1px solid #7ef4ff;background:rgba(10,36,46,.92);color:#e6fbff;font:600 10px 'IBM Plex Mono',monospace;letter-spacing:1.4px;border-radius:3px;z-index:22;cursor:pointer;box-shadow:0 0 22px rgba(110,242,255,.32);animation:pfPulse 1.2s ease-in-out infinite}
+@media(max-width:760px){.preflight-hud{bottom:68px;padding:8px 10px}.pf-btn{padding:6px 5px;font-size:7px}}
 .minimap-btn{display:block;width:144px;height:144px;margin:2px auto 10px;padding:0;border:1px solid rgba(131,199,184,.48);border-radius:50%;background:#061318;cursor:pointer;overflow:hidden;box-shadow:inset 0 0 18px rgba(0,0,0,.6),0 0 14px rgba(131,199,184,.12)}
 .minimap-btn:hover{border-color:var(--mint);box-shadow:0 0 18px rgba(131,199,184,.35)}
 .minimap-btn canvas{display:block;width:100%;height:100%}
@@ -873,3 +896,56 @@ button.sys-pill.here,button.sys-pill:disabled{cursor:default;opacity:.7}
 #game-shell.touch .flight-hud{flex-direction:row;align-items:center;gap:10px}
 #game-shell.touch .f-status,#game-shell.touch .f-mode{display:flex;align-items:center;gap:10px}
 #game-shell.touch .f-ico,#game-shell.touch .f-bar,#game-shell.touch .f-spd-mini,#game-shell.touch .f-mode{display:none!important}
+
+/* ---- Ship operations: cockpit boot, hatch alarm, cabin, recall ---- */
+.preflight-hud{width:min(470px,92vw)}
+#game-shell.cam-cockpit .preflight-hud{bottom:31%}
+.preflight-hud.mini{width:auto;padding:5px;background:rgba(5,14,18,.55)}
+.preflight-hud.mini .pf-head,.preflight-hud.mini .pf-grid,.preflight-hud.mini .pf-alert{display:none}
+.preflight-hud.locked{border-color:var(--mint);box-shadow:0 0 26px rgba(140,207,192,.55)}
+.preflight-hud.locked #pfHatchState{color:#eafff8;text-shadow:0 0 10px var(--mint)}
+#game-shell.menu-open .preflight-hud,#game-shell.menu-open .recall-fab,#game-shell.hud-hidden .preflight-hud{display:none}
+.recall-fab{white-space:pre-line;line-height:1.7;text-align:center}
+.recall-fab.brake{border-color:#ff6a55;background:rgba(70,14,8,.92)}
+.ck-pane{transition:opacity .35s}.ck-pane.pw-off{opacity:.08}
+.ck-loose{position:absolute;left:24%;top:4%;width:26px;height:88px;transform-origin:50% 0}
+#game-shell.hatch-alarm::after{content:"";position:absolute;inset:0;z-index:3;pointer-events:none;box-shadow:inset 0 0 120px 24px rgba(255,40,24,.5);animation:hatchAlarm 1.2s ease-in-out infinite}
+@keyframes hatchAlarm{0%,100%{opacity:.12}50%{opacity:.85}}
+#game-shell.in-cabin .flight-hud,#game-shell.in-cabin .gps-bar,#game-shell.in-cabin .planet-beacons,#game-shell.in-cabin .flight-prompt,#game-shell.in-cabin .t-fire,#game-shell.in-cabin .t-boost,#game-shell.in-cabin .t-brake,#game-shell.in-cabin .t-pup,#game-shell.in-cabin .t-pdn,#game-shell.in-cabin .t-auto,#game-shell.in-cabin .t-land,#game-shell.in-cabin .t-desc{display:none!important}
+#game-shell.touch .preflight-hud{bottom:10px;left:47%;width:330px;padding:7px 9px}
+#game-shell.touch .preflight-hud.mini{width:300px;padding:4px}
+#game-shell.touch .pf-btns{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#game-shell.touch .pf-btn{min-height:32px;padding:4px 5px;font-size:8px}
+#game-shell.touch .recall-fab{bottom:112px}
+@media(prefers-reduced-motion:reduce){#game-shell.hatch-alarm::after,.preflight-hud.danger{animation:none}}
+.preflight-hud.air .pf-head,.preflight-hud.air .pf-grid{display:none}
+#game-shell.in-cabin:not(.touch) .preflight-hud{
+  left:auto;right:24px;bottom:24px;transform:none;width:344px;padding:12px 14px;
+  background:linear-gradient(155deg,rgba(7,22,28,.88),rgba(4,10,14,.92));
+  border:1px solid rgba(94,224,208,.48);
+  box-shadow:0 12px 36px rgba(0,0,0,.55),inset 0 0 24px rgba(94,224,208,.08);
+  clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);
+}
+#game-shell.in-cabin:not(.touch) .preflight-hud .pf-head{
+  border-bottom:1px solid rgba(94,224,208,.22);padding-bottom:6px;margin-bottom:8px;gap:10px;
+}
+#game-shell.in-cabin:not(.touch) .preflight-hud .pf-head b{color:#e6faf5;letter-spacing:1.6px;font-size:10px}
+#game-shell.in-cabin:not(.touch) .preflight-hud .pf-head span{color:#5ee0d0;font-size:8px;letter-spacing:1px;white-space:nowrap}
+#game-shell.in-cabin:not(.touch) .preflight-hud .pf-cell{
+  background:rgba(12,30,36,.65);border:1px solid rgba(94,224,208,.18);padding:6px 9px;border-radius:2px;
+}
+#game-shell.in-cabin:not(.touch) .pf-btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#game-shell.in-cabin:not(.touch) .preflight-hud .pf-btn{
+  border-color:rgba(94,224,208,.36);background:rgba(94,224,208,.08);transition:all .15s;
+}
+#game-shell.in-cabin:not(.touch) .preflight-hud .pf-btn:hover:not(:disabled){
+  background:rgba(94,224,208,.22);border-color:#5ee0d0;box-shadow:0 0 12px rgba(94,224,208,.25);
+}
+#game-shell.in-cabin:not(.touch) .preflight-hud .pf-btn.primary{
+  border-color:#e0a958;background:rgba(224,169,88,.14);color:#ffeec9;
+}
+#game-shell.in-cabin:not(.touch) .preflight-hud .pf-btn.primary:hover:not(:disabled){
+  background:rgba(224,169,88,.28);box-shadow:0 0 12px rgba(224,169,88,.28);
+}
+#game-shell.touch.flying .preflight-hud:not(.hidden)~.toast,#game-shell.touch.flying .toast{top:112px;bottom:auto}
+#game-shell.touch.in-cabin .scan-hud,#game-shell.touch.cam-cockpit .scan-hud .scan-strip{display:none!important}
