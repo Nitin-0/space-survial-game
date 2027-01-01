@@ -773,27 +773,172 @@
       m.thinInstanceCount = c; m.thinInstanceBufferUpdated("matrix"); m.setEnabled(true);
     });
   }
-  function addCollider(x, z, r, top) {
-    const key = Math.floor(x / COL_CELL) * 4096 + Math.floor(z / COL_CELL);
-    const c = { x, z, r, top, dead: false };
-    if (!propColliders.has(key)) propColliders.set(key, []);
-    propColliders.get(key).push(c);
+  function insertCol(c, minX, maxX, minZ, maxZ) {
+    const x0 = Math.floor(minX / COL_CELL), x1 = Math.floor(maxX / COL_CELL);
+    const z0 = Math.floor(minZ / COL_CELL), z1 = Math.floor(maxZ / COL_CELL);
+    for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
+      const key = cx * 4096 + cz;
+      let list = propColliders.get(key);
+      if (!list) { list = []; propColliders.set(key, list); }
+      list.push(c);
+    }
     return c;
   }
-  // Keeps a body of radius r out of tree trunks and boulders (slides along them).
-  function pushOutOfProps(pos, r) {
+  function addCollider(x, z, r, top, bot = -1e9) {
+    const c = { kind: "circle", x, z, r, top, bot, dead: false };
+    return insertCol(c, x - r, x + r, z - r, z + r);
+  }
+  // Oriented box collider in XZ (Babylon left-handed Y rotation: local (lx,lz) -> (lx*c+lz*s, -lx*s+lz*c)).
+  function addBoxCollider(x, z, w, d, yaw, top, bot = -1e9) {
+    const hx = w * 0.5, hz = d * 0.5, co = Math.cos(yaw), si = Math.sin(yaw);
+    const ex = Math.abs(hx * co) + Math.abs(hz * si);
+    const ez = Math.abs(hx * si) + Math.abs(hz * co);
+    const c = { kind: "box", x, z, hx, hz, co, si, top, bot, dead: false };
+    return insertCol(c, x - ex, x + ex, z - ez, z + ez);
+  }
+  function resolveCircleXZ(pos, cx, cz, rr) {
+    const dx = pos.x - cx, dz = pos.z - cz, d2 = dx * dx + dz * dz;
+    if (d2 >= rr * rr) return;
+    const d = Math.sqrt(d2) || 1e-4;
+    pos.x = cx + dx / d * rr; pos.z = cz + dz / d * rr;
+  }
+  function resolveBoxXZ(pos, bx, bz, hx, hz, co, si, r) {
+    const dx = pos.x - bx, dz = pos.z - bz;
+    let lx = dx * co - dz * si, lz = dx * si + dz * co;
+    const cx = clamp(lx, -hx, hx), cz = clamp(lz, -hz, hz);
+    const ex = lx - cx, ez = lz - cz, d2 = ex * ex + ez * ez;
+    if (d2 >= r * r) return;
+    if (d2 > 1e-8) {
+      const d = Math.sqrt(d2);
+      lx = cx + ex / d * r; lz = cz + ez / d * r;
+    } else {
+      const dl = lx + hx, dr = hx - lx, db = lz + hz, df = hz - lz, mn = Math.min(dl, dr, db, df);
+      if (mn === dl) lx = -hx - r;
+      else if (mn === dr) lx = hx + r;
+      else if (mn === db) lz = -hz - r;
+      else lz = hz + r;
+    }
+    pos.x = bx + lx * co + lz * si;
+    pos.z = bz - lx * si + lz * co;
+  }
+  function resolveShipHull(pos, r, h, allowRamp = true) {
+    if (state.flying || !shipRoot || shipSys.crashed) return;
+    const sc = currentShip(), sz = sc?.size || 10.5;
+    const hx = sz * 0.34, hz = sz * 0.46;
+    const sy = shipRoot.position.y;
+    if (pos.y + h < sy - 2.5 || pos.y > sy + 3.4) return;
+    const co = Math.cos(shipRoot.rotation.y), si = Math.sin(shipRoot.rotation.y);
+    const dx = pos.x - shipRoot.position.x, dz = pos.z - shipRoot.position.z;
+    const lx = dx * co - dz * si, lz = dx * si + dz * co;
+    // Allow the player to walk onto the boarding ramp corridor when the hatch is open
+    if (allowRamp && !shipOps.unmanned && shipOps.hatch === "OPEN" && lx > 1.0 && lx < hx + 1.2 && Math.abs(lz - CABIN.hz) < 1.1) return;
+    resolveBoxXZ(pos, shipRoot.position.x, shipRoot.position.z, hx, hz, co, si, r);
+  }
+  function resolveWorldStep(pos, r, h, self = null) {
     const cx = Math.floor(pos.x / COL_CELL), cz = Math.floor(pos.z / COL_CELL);
+    const seen = new Set();
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const list = propColliders.get((cx + i) * 4096 + cz + j);
       if (!list) continue;
       for (const c of list) {
-        if (c.dead || pos.y > c.top) continue;
-        const dx = pos.x - c.x, dz = pos.z - c.z, d2 = dx * dx + dz * dz, rr = r + c.r;
-        if (d2 >= rr * rr) continue;
-        const d = Math.sqrt(d2) || 1e-4;
-        pos.x = c.x + dx / d * rr; pos.z = c.z + dz / d * rr;
+        if (c.dead || seen.has(c)) continue;
+        seen.add(c);
+        if (c.top <= pos.y + 0.35 || (c.bot !== undefined && c.bot >= pos.y + h)) continue;
+        if (c.kind === "box") resolveBoxXZ(pos, c.x, c.z, c.hx, c.hz, c.co, c.si, r);
+        else resolveCircleXZ(pos, c.x, c.z, r + c.r);
       }
     }
+    // Dynamic entities: parked/hovering ship, grazers, hostile creatures
+    resolveShipHull(pos, r, h, !self);
+    for (const f of fauna) {
+      if (!f || f === self || f.isDisposed?.()) continue;
+      if (pos.y > f.position.y + 1.5 || pos.y + h < f.position.y - 0.5) continue;
+      resolveCircleXZ(pos, f.position.x, f.position.z, r + 0.85);
+    }
+    for (const m of monsters) {
+      if (!m || m === self || m.dead || !m.root || m.root.isDisposed?.()) continue;
+      if (pos.y > m.root.position.y + m.height || pos.y + h < m.root.position.y - 0.3) continue;
+      resolveCircleXZ(pos, m.root.position.x, m.root.position.z, r + Math.max(m.radius * 0.72, 0.55));
+    }
+  }
+  // Swept collision pass: sub-steps fast movement/knockback so nothing can be tunneled through.
+  function sweepWorldProps(pos, fromX, fromZ, r, h = 1.8, self = null) {
+    const dx = pos.x - fromX, dz = pos.z - fromZ;
+    const dist = Math.hypot(dx, dz), n = Math.min(32, Math.max(1, Math.ceil(dist / 0.25)));
+    let x = fromX, z = fromZ;
+    for (let i = 0; i < n; i++) {
+      x += dx / n; z += dz / n;
+      pos.x = x; pos.z = z;
+      resolveWorldStep(pos, r, h, self);
+      resolveWorldStep(pos, r, h, self);
+      x = pos.x; z = pos.z;
+    }
+  }
+  // Flying ship collision against world props, buildings, towers, crystals, and living monsters.
+  function resolveFlyingShipCollisions(dt) {
+    if (!shipRoot || shipOps.parked || cruise.active || jump.phase === "tunnel" || shipPhys.pulseTarget) return;
+    const sc = currentShip(), r = (sc?.size || 10.5) * 0.38;
+    const pos = shipRoot.position, sy = pos.y, sh = 3.0;
+    const ox = pos.x, oz = pos.z;
+    const cx = Math.floor(pos.x / COL_CELL), cz = Math.floor(pos.z / COL_CELL);
+    const seen = new Set();
+    let hit = false;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const list = propColliders.get((cx + i) * 4096 + cz + j);
+      if (!list) continue;
+      for (const c of list) {
+        if (c.dead || seen.has(c)) continue;
+        seen.add(c);
+        if (c.top <= sy - 1.4 || (c.bot !== undefined && c.bot >= sy + sh)) continue;
+        const bx = pos.x, bz = pos.z;
+        if (c.kind === "box") resolveBoxXZ(pos, c.x, c.z, c.hx, c.hz, c.co, c.si, r);
+        else resolveCircleXZ(pos, c.x, c.z, r + c.r);
+        if (pos.x !== bx || pos.z !== bz) hit = true;
+      }
+    }
+    if (hit) {
+      const nx = pos.x - ox, nz = pos.z - oz, nl = Math.hypot(nx, nz);
+      if (nl > 1e-4) {
+        const ux = nx / nl, uz = nz / nl;
+        const vn = shipPhys.vel.x * ux + shipPhys.vel.z * uz;
+        if (vn < 0) {
+          shipPhys.vel.x -= 1.35 * vn * ux;
+          shipPhys.vel.z -= 1.35 * vn * uz;
+          const impact = -vn;
+          if (impact > 12 && time - shipSys.lastImpact > 0.35) {
+            shipSys.lastImpact = time;
+            camShake = Math.max(camShake, clamp(impact / 35, 0.15, 0.7));
+            shipTakeDamage(Math.min(18, (impact - 12) * 0.45), "COLLISION");
+            spawnSpark(pos, "#ffd39b", 1.1);
+          }
+        }
+      }
+    }
+    // Ship-to-monster ramming / bounce collision
+    for (const m of monsters) {
+      if (!m || m.dead || !m.root || m.root.isDisposed?.()) continue;
+      const mc = monsterCenter(m), mr = Math.max(m.radius * 0.85, 0.75);
+      if (sy > mc.y + m.height * 0.65 || sy + sh < mc.y - m.height * 0.65) continue;
+      const dx = mc.x - pos.x, dz = mc.z - pos.z, d = Math.hypot(dx, dz), rr = r + mr;
+      if (d < rr) {
+        const ux = d > 1e-4 ? dx / d : 1, uz = d > 1e-4 ? dz / d : 0;
+        const push = rr - d;
+        m.root.position.x += ux * push;
+        m.root.position.z += uz * push;
+        const spd = shipPhys.vel.length();
+        if (spd > 6) {
+          const imp = new V3(ux, 0.35, uz).scale(Math.min(28, spd * 0.9));
+          damageMonster(m, Math.min(45, spd * 0.8), imp);
+          spawnSpark(mc, "#ffe2b0", 0.9);
+          camShake = Math.max(camShake, 0.18);
+          shipPhys.vel.x *= 0.82; shipPhys.vel.z *= 0.82;
+        }
+      }
+    }
+  }
+  // Keeps a body of radius r out of solid props (single-point helper kept for callers).
+  function pushOutOfProps(pos, r) {
+    sweepWorldProps(pos, pos.x, pos.z, r, 1.8);
   }
   function pickWeighted(list, wf) {
     let tot = 0;
@@ -940,6 +1085,8 @@
     let crystals = 0;
     const tryCrystal = (x, z) => {
       if (Math.abs(x) > MAP_HALF - 140 || Math.abs(z) > MAP_HALF - 140) return false;
+      if (Math.hypot(x, z) < 9 || Math.hypot(x - 13, z + 12) < 14) return false; // keep spawn & parked ship pad clear
+      if (inCityPad(p, x, z, 6)) return false;
       if (heightAt(x, z) < basin + 0.6 || !free(x, z, 0.9)) return false;
       claim(x, z, 0.9); createCrystal(x, z); crystals++; return true;
     };
@@ -2569,6 +2716,8 @@
     const merged=BABYLON.Mesh.MergeMeshes(shards,true,true);
     if(merged){merged.parent=root;merged.material=materials.crystal;merged.isPickable=false;}
     root.metadata={kind:"mineral",name:currentPlanet.mineralName,scanned:false,collectible:true};
+    const col=addCollider(x,z,0.78,root.position.y+2.2);
+    root.onDisposeObservable.add(()=>{col.dead=true;});
     resources.push(root);
   }
   function createCreature(x,z){
@@ -3030,9 +3179,11 @@
     setPlayerAnim("idle",true);
     if(landingPad)landingPad.setEnabled(false);
     if(dustRing)dustRing.setEnabled(false);
+    updateVtolThrusters(0,0);
     updateCamera(0);
     $("flightHud").classList.remove("active");
-    resetShipOps();syncPreflightHUD();
+    const keepEng=shipOps.engine==="RUNNING"||shipOps.engine==="STARTING"?{engine:shipOps.engine,engineT:shipOps.engineT,bootT:shipOps.engine==="RUNNING"?SHIP_OPS.boot:shipOps.bootT}:{};
+    resetShipOps(keepEng);syncPreflightHUD();
     scanner.docked=false;scanner.on=scanner.battery>0;
     toast(`TOUCHDOWN COMPLETE — SCANNER ${scanner.on?`UNDOCKED · ${Math.round(scanner.battery)}%`:"EMPTY"}`);
   }
@@ -3060,7 +3211,6 @@
     if(!state.flying||shipSys.crashing)return;
     const e=shipOps.engine;
     if(e==="OFF"||e==="STOPPING"){
-      if(shipOps.bootT<SHIP_OPS.boot){toast("COCKPIT SYSTEMS STILL BOOTING");return;}
       if(shipSys.fuel<=0){toast("NO FUEL — LOAD FUEL CELLS [K]");return;}
       shipOps.engine="STARTING";shipOps.engineT=0;
       toast(hatchSecure()?"ENGINE START SEQUENCE":"⚠ ENGINE START — HATCH UNSECURED");
@@ -3100,7 +3250,8 @@
   }
   // Shared boarding path: parked ship (F or up the ramp) and mid-air recovery
   function enterShip({airborne=false,cabin=null}={}){
-    const keep=airborne?{engine:"RUNNING",hatch:shipOps.hatch,bootT:SHIP_OPS.boot}:{parked:true};
+    const keepEng=shipOps.engine==="RUNNING"||shipOps.engine==="STARTING"?{engine:shipOps.engine,engineT:shipOps.engineT,bootT:shipOps.engine==="RUNNING"?SHIP_OPS.boot:shipOps.bootT}:{};
+    const keep=airborne?{engine:"RUNNING",hatch:shipOps.hatch,bootT:SHIP_OPS.boot}:{parked:true,...keepEng};
     const vel=airborne&&shipOps.unmanned?shipOps.unmanned.vel.clone():V3.Zero();
     resetShipOps(keep);
     state.flying=true;state.flightSpeed=0;
@@ -3111,7 +3262,7 @@
     camState.shipYawOffset=0;camState.shipPitch=0.16;camState.shipRadius=15.5;shipPhys.camMode=1;
     if(cabin)enterCabin(cabin[0],cabin[1],cabin[2]);
     $("flightHud").classList.add("active");$("flightPrompt").classList.remove("active");
-    $("scannerHint").textContent="Close the hatch [Y], start the engine [Enter], then climb with Space.";
+    $("scannerHint").textContent=shipOps.engine==="RUNNING"?"Engine running — close the hatch [Y], then climb with Space.":"Close the hatch [Y], start the engine [Enter], then climb with Space.";
     scanner.docked=true;scanner.contacts=[];
     if(!airborne&&pointerLocked()){shipOps.freeMouse=true;unlockPointer();} // free the cursor for the preflight buttons without pausing
     updateCamera(0);syncPreflightHUD();
@@ -3124,7 +3275,7 @@
     const K=pilotKeys(),run=shipOps.engine==="RUNNING";
     shipPhys.vel.set(0,0,0);shipPhys.yawVel=0;shipPhys.pitchVel=0;shipPhys.rollVel=0;shipPhys.boosting=false;shipPhys.braking=false;state.flightSpeed=0;
     parkShip(shipRoot.position.x,shipRoot.position.z,shipRoot.rotation.y);
-    if(shipOps.engine==="STARTING")shipRoot.rotation.z+=Math.sin(time*47)*0.004*shipOps.engineT; // ignition shudder
+    // Keep hull steady during ignition (no roll shudder)
     if(run)burnFuel(dt,SHIP_SYS.fuelIdle);
     if(!K.KeyW&&!K.Space)return;
     if(run&&shipSys.fuel>0){
@@ -4109,8 +4260,18 @@ function buildShipCabin() {
     const through=o.hatch==="OPEN"&&o.hatchK>0.6&&Math.abs(z-C.hz)<C.hw-0.12;
     if(o.px>C.x-0.35)z=clamp(z,C.hz-C.hw+0.15,C.hz+C.hw-0.15);
     x=clamp(x,-C.x+0.55,through?C.x+0.6:C.x-0.38);z=clamp(z,C.z0+0.45,1.85);
-    o.px=x;o.pz=z;
-    if(x>C.x+0.3){if(o.parked)finishDisembark();else bailOut();}
+    // Keep player out of cabin furniture/bulkhead fixtures (lockers, tanks, bunk, aft rack, cargo pad, seats)
+    const cp={x,z};
+    const fix=[[ -C.x+0.19,-0.95,0.22,0.48 ],[ -C.x+0.19,0.10,0.22,0.48 ], // port lockers
+               [ -C.x+0.20,1.58,0.28,0.46 ],                              // EVA rack & O2 cylinders
+               [ -C.x+0.40,-2.15,0.40,0.76 ],                             // crew bunk
+               [ 0,C.z0+0.30,1.15,0.34 ],                                 // aft engineering station
+               [ C.x-0.55,-2.30,0.48,0.68 ],                              // starboard cargo crates
+               [ -0.70,2.38,0.36,0.40 ],[ 0.70,2.38,0.36,0.40 ]];         // pilot seats
+    for(let k=0;k<2;k++)for(const [bx,bz,hx,hz] of fix)resolveBoxXZ(cp,bx,bz,hx,hz,1,0,0.26);
+    o.px=clamp(cp.x,-C.x+0.55,through?C.x+0.6:C.x-0.38);
+    o.pz=clamp(cp.z,C.z0+0.45,1.85);
+    if(o.px>C.x+0.3){if(o.parked)finishDisembark();else bailOut();}
   }
 
   /* falling out, and the ship flying on without you */
@@ -4178,7 +4339,7 @@ function buildShipCabin() {
         const gy=shipGroundPose(u.spot.x,u.spot.z,shipRoot.rotation.y).y,dx=u.spot.x-sp.x,dz=u.spot.z-sp.z,d=Math.hypot(dx,dz),over=d<2.5;
         if(over&&sp.y-gy<0.5){
           shipPhys.gearDeploy=1;shipPhys.gearCompression=0;shipPhys.landingGear=true;applyGearPose(1,0);
-          const yaw=shipRoot.rotation.y;resetShipOps();parkShip(u.spot.x,u.spot.z,yaw);
+          const yaw=shipRoot.rotation.y;resetShipOps({engine:"RUNNING",bootT:SHIP_OPS.boot});parkShip(u.spot.x,u.spot.z,yaw);
           toast("RANGER LANDED BESIDE YOU — HATCH OPEN");return;
         }
         const s=Math.min(120,d*1.6+1);want.set(dx/Math.max(d,0.01)*s,clamp((over?gy-1:gy+16)-sp.y,-40,40)*(over?0.9:1.4),dz/Math.max(d,0.01)*s);
@@ -4205,15 +4366,17 @@ function buildShipCabin() {
   function updateShipOps(dt){
     const o=shipOps,O=SHIP_OPS;
     buildShipCabin();
-    if(o.engine==="STARTING"){o.engineT=Math.min(1,o.engineT+dt/O.start);camShake=Math.max(camShake,0.02+0.07*o.engineT);
-      if(o.engineT>=1){o.engine="RUNNING";toast(hatchSecure()?"ENGINES RUNNING — [SPACE] TO CLIMB":"⚠ ENGINES RUNNING — HATCH UNSECURED [Y]");}}
+    if(o.engine==="STARTING"){o.engineT=Math.min(1,o.engineT+dt/O.start);
+      if(o.engineT>=1){o.engine="RUNNING";toast(state.flying?(hatchSecure()?"ENGINES RUNNING — [SPACE] TO CLIMB":"⚠ ENGINES RUNNING — HATCH UNSECURED [Y]"):"RANGER ENGINES RUNNING");}}
     else if(o.engine==="STOPPING"){o.engineT=Math.min(1,o.engineT+dt/O.stop);if(o.engineT>=1){o.engine="OFF";o.engineT=0;}}
     o.glow=o.engine==="RUNNING"?1:o.engine==="STARTING"?o.engineT*(1+0.5*Math.sin(o.engineT*Math.PI)):o.engine==="STOPPING"?1-o.engineT:0;
     if(o.hatch==="CLOSING"){o.hatchT+=dt/O.close;o.hatchK=Math.max(0,1-o.hatchT);
       if(o.hatchT>=1){o.hatch="CLOSED";o.hatchK=0;o.lockFlash=0.7;camShake=Math.max(camShake,0.14);toast("HATCH CLOSED & LOCKED");}}
     else if(o.hatch==="OPEN")o.hatchK=Math.min(1,o.hatchK+dt/0.6);
     if(o.lockFlash>0)o.lockFlash-=dt;
-    if(state.flying)o.bootT=Math.min(O.boot,o.bootT+dt);
+    // Cockpit HUD & cabin lighting power up when the engine starts, and power down when shut off
+    if(o.engine==="RUNNING"||o.engine==="STARTING")o.bootT=Math.min(O.boot,o.bootT+dt);
+    else o.bootT=Math.max(0,o.bootT-dt*(o.engine==="STOPPING"?1.0:1.6));
     if(o.exitT>0){o.exitT-=dt;if(o.exitT<=0&&state.flying&&o.parked){finishDisembark();}}
     if(state.flying){if(o.cabin)moveInCabin(dt);}
     else{
@@ -4287,7 +4450,7 @@ function buildShipCabin() {
   }
   function syncPreflightHUD(){
     const o=shipOps,hud=$("preflightHud"),fab=$("recallFab");if(!hud)return;
-    const E=o.engine,H=o.hatch,air=shipAirborne(),boot=o.bootT<SHIP_OPS.boot,alarm=H!=="CLOSED"&&(E==="RUNNING"||E==="STARTING");
+    const E=o.engine,H=o.hatch,air=shipAirborne(),boot=E==="STARTING"&&o.bootT<SHIP_OPS.boot,alarm=H!=="CLOSED"&&(E==="RUNNING"||E==="STARTING");
     const full=state.flying&&!shipSys.crashing&&(!air||H!=="CLOSED"||o.cabin),show=full||(IS_TOUCH&&state.flying&&!shipSys.crashing);
     const busy=travelBusy()||!!shipPhys.pulseTarget;
     const sig=[show,full,E,Math.round(o.engineT*20),H,air,boot,o.cabin,busy,o.lockFlash>0].join();
@@ -4295,15 +4458,15 @@ function buildShipCabin() {
       o.sig=sig;hud.classList.toggle("hidden",!show);hud.classList.toggle("mini",show&&(!full||(IS_TOUCH&&o.cabin)));hud.classList.toggle("air",air);
       hud.classList.toggle("warn",H!=="CLOSED"&&!alarm);hud.classList.toggle("danger",alarm);hud.classList.toggle("locked",o.lockFlash>0);
       const set=(id,t,c)=>{const e=$(id);e.textContent=t;if(c!==undefined)e.className=c;};
-      set("pfSysState",boot?"SYSTEMS BOOTING…":air?"IN FLIGHT":"SYSTEM ONLINE");
+      set("pfSysState",boot?"POWERING UP…":air?"IN FLIGHT":E==="OFF"?"ENGINE OFFLINE":"SYSTEM ONLINE");
       set("pfHatchState",H==="CLOSED"?"CLOSED / LOCKED":H==="CLOSING"?"CLOSING…":"OPEN",H==="CLOSED"?"":alarm?"pf-danger":"pf-warn");
-      set("pfEngineState",E==="OFF"?(boot?"OFF":"OFF · READY"):E==="STARTING"?`STARTING ${Math.round(o.engineT*100)}%`:E==="STOPPING"?"SHUTTING DOWN":"RUNNING",E==="RUNNING"?"":E==="OFF"?"pf-dim":"pf-warn");
+      set("pfEngineState",E==="OFF"?"OFF · READY":E==="STARTING"?`STARTING ${Math.round(o.engineT*100)}%`:E==="STOPPING"?"SHUTTING DOWN":"RUNNING",E==="RUNNING"?"":E==="OFF"?"pf-dim":"pf-warn");
       $("pfAlert").classList.toggle("hidden",H==="CLOSED");$("pfAlert").classList.toggle("danger",alarm);
       set("pfAlertTitle",alarm?"HATCH UNSECURED":"HATCH WARNING");
       set("pfAlertText",air?"Hatch open in flight. Close it, and stay clear of the doorway.":"Cabin hatch unsecured. Close hatch before atmospheric ascent.");
       const btn=(id,t,off)=>{const b=$(id);b.textContent=IS_TOUCH?t.replace(/ \[.\]$/,""):t;b.disabled=!!off;};
       btn("pfHatchBtn",H==="CLOSED"?"OPEN HATCH [Y]":H==="CLOSING"?"CLOSING…":"CLOSE HATCH [Y]",H==="CLOSING"||busy);
-      btn("pfEngineBtn",E==="RUNNING"||E==="STARTING"?"ENGINE STOP [↵]":"ENGINE START [↵]",boot||(air&&E==="RUNNING"));
+      btn("pfEngineBtn",E==="RUNNING"||E==="STARTING"?"ENGINE STOP [↵]":"ENGINE START [↵]",air&&E==="RUNNING");
       $("pfEngineBtn").classList.toggle("running",E==="RUNNING"||E==="STARTING");
       btn("pfSeatBtn",o.cabin?"TAKE SEAT [F]":"LEAVE SEAT [0]",busy);btn("pfExitBtn",o.cabin||air?"EXIT SHIP":"EXIT SHIP [F]",air);
     }
@@ -4741,6 +4904,9 @@ function buildShipCabin() {
 
       shipRoot.position.addInPlace(shipPhys.vel.scale(dt));
 
+      // Solid collisions for the flying ship against buildings, trees, rocks, crystals, and monsters
+      resolveFlyingShipCollisions(dt);
+
       // Keep ship within safe playable terrain perimeter (unless flying out to a distant star planet above ALT 120 M)
       if(alt<120){
         if(Math.abs(shipRoot.position.x)>FLIGHT_BOUND){shipRoot.position.x=Math.sign(shipRoot.position.x)*FLIGHT_BOUND;shipPhys.vel.x*=0.2;}
@@ -4857,7 +5023,7 @@ function buildShipCabin() {
     playerRoot.position.z+=playerPhys.knock.z*dt;
     playerPhys.knock.scaleInPlace(Math.exp(-(playerPhys.grounded?7:0.8)*dt));
     if(fac.inside)facSweep(playerRoot.position,fromX,fromZ,0.45,1.8); // walls, doors and props
-    else pushOutOfProps(playerRoot.position,0.45); // tree trunks and boulders are solid
+    else sweepWorldProps(playerRoot.position,fromX,fromZ,0.45,1.8); // terrain props, buildings, ship, creatures
     // Vertical physics with this planet's gravity: jump height really differs per world
     const g=planetG();
     const ground=walkHeight(playerRoot.position.x,playerRoot.position.z);
@@ -5007,7 +5173,7 @@ function buildShipCabin() {
       basinMat.emissiveColor.set(0.09*glow,0.16*glow,0.02*glow);
       if(basinMat.emissiveTexture){basinMat.emissiveTexture.uOffset=(time*0.008)%1;basinMat.emissiveTexture.vOffset=(time*0.005)%1;}
     }
-    fauna.forEach((o,i)=>{o.position.x+=Math.sin(time*.25+i)*dt*.08;o.position.z+=Math.cos(time*.2+i)*dt*.08;o.position.y=walkHeight(o.position.x,o.position.z);});
+    fauna.forEach((o,i)=>{if(o.isDisposed?.())return;o.position.x+=Math.sin(time*.25+i)*dt*.08;o.position.z+=Math.cos(time*.2+i)*dt*.08;resolveWorldStep(o.position,0.85,1.5,o);o.position.y=walkHeight(o.position.x,o.position.z);});
     targetScanTimer-=dt;
     if(!state.flying&&!state.dead&&targetScanTimer<=0){
       targetScanTimer=0.2; // ~5 Hz target/prompt refresh instead of every frame
@@ -6474,6 +6640,7 @@ function buildShipCabin() {
         if(m.deathT>4.4){disposeMonster(m);monsters.splice(i,1);}
         continue;
       }
+      const prevX=r.x,prevZ=r.z;
       const gy=walkHeight(r.x,r.z);
       if(m.state==="emerge"){
         if(flyer){r.y-=dt*5;if(r.y<=gy+cfg.hover)m.state="live";}
@@ -6542,8 +6709,14 @@ function buildShipCabin() {
         }else if(m.grounded&&r.y-gy2<0.7&&m.vel.y<=0.5){r.y=gy2;m.vel.y=0;}
         else m.grounded=false;
       }
-      if(m.fac)facConfine(m);
-      else{r.x=clamp(r.x,-MAP_HALF+30,MAP_HALF-30);r.z=clamp(r.z,-MAP_HALF+30,MAP_HALF-30);}
+      if(m.fac){
+        facConfine(m);
+        for(const o of monsters){if(!o||o===m||o.dead||!o.fac||!o.root||o.root.isDisposed?.())continue;resolveCircleXZ(r,o.root.position.x,o.root.position.z,Math.max(m.radius*0.72,0.55)+Math.max(o.radius*0.72,0.55));}
+      }else{
+        sweepWorldProps(r,prevX,prevZ,Math.max(m.radius*0.72,0.55),m.height,m);
+        if(active&&r.y<=pp.y+1.8&&r.y+m.height>=pp.y)resolveCircleXZ(r,pp.x,pp.z,0.45+Math.max(m.radius*0.72,0.55));
+        r.x=clamp(r.x,-MAP_HALF+30,MAP_HALF-30);r.z=clamp(r.z,-MAP_HALF+30,MAP_HALF-30);
+      }
       const hs=Math.hypot(m.vel.x,m.vel.z);
       if(!m.aggro&&hs>0.3)faceYaw(m,Math.atan2(m.vel.x,m.vel.z),dt*4);
       if(m.animLock<=0&&(m.grounded||flyer))playMonsterAnim(m,hs>cfg.speed*0.55?"run":hs>0.4?"walk":"idle");
@@ -7019,14 +7192,9 @@ function buildShipCabin() {
       return {holder,ext:ext.scale(s)};
     });
   }
-  // Circle colliders along the long horizontal axis of a placed model (yaw = world yaw of that axis frame)
+  // Oriented box collider matching a placed GLB model footprint
   function addModelColliders(x,z,yaw,ext,top){
-    const long=Math.max(ext.x,ext.z),short=Math.max(1,Math.min(ext.x,ext.z)),r=short*0.45;
-    const ax=ext.z>=ext.x?yaw:yaw+Math.PI/2,n=Math.max(1,Math.round(long/(r*1.6)));
-    for(let i=0;i<n;i++){
-      const t=n===1?0:(i/(n-1)-0.5)*(long-2*r);
-      addCollider(x+Math.sin(ax)*t,z+Math.cos(ax)*t,r,top);
-    }
+    addBoxCollider(x,z,Math.max(1.2,ext.x*0.9),Math.max(1.2,ext.z*0.9),yaw,top);
   }
   function poiMaterials(){
     const m=(n,c,e,a)=>{const x=mat("poi-"+n+"-"+currentPlanet.id,c,e);if(a!==undefined)x.alpha=a;return x;};
@@ -7110,7 +7278,7 @@ function buildShipCabin() {
     part(SPACE_BASE+"Base_Large-transformed.glb",-4,1,6.5,0,{tint:"#8b948f",tintK:0.2,collide:true});
     part(SPACE_BASE+"GeodesicDome-transformed.glb",7,-6,5,0.4,{collide:true});
     part(SPACE_BASE+"Roof_Antenna-transformed.glb",-11,-7,6,0);
-    [-6,-2.5,1].forEach((lx,i)=>part(SPACE_BASE+"SolarPanel_Ground-transformed.glb",lx,9.5,1.8,Math.PI*0.02*i));
+    [-6,-2.5,1].forEach((lx,i)=>{part(SPACE_BASE+"SolarPanel_Ground-transformed.glb",lx,9.5,1.8,Math.PI*0.02*i);const sp=W(lx,9.5);addBoxCollider(sp.x,sp.z,1.8,1.1,yaw+Math.PI*0.02*i,heightAt(sp.x,sp.z)+1.8);});
     // amber beacon on the antenna mast
     const bp=W(-11,-7);
     const beacon=BABYLON.MeshBuilder.CreateSphere("facility-beacon",{diameter:0.5,segments:8},scene);
@@ -7132,6 +7300,7 @@ function buildShipCabin() {
     const pump=W(10.4,2.6),pumpY=heightAt(pump.x,pump.z);
     const pm=BABYLON.MeshBuilder.CreateBox("fuel-pump",{width:1.1,height:1.6,depth:0.8},scene);
     pm.parent=worldRoot;pm.material=PM.orange;pm.rotation.y=yaw;pm.position.set(pump.x,pumpY+0.8,pump.z);pm.isPickable=false;
+    addBoxCollider(pump.x,pump.z,1.15,0.85,yaw,pumpY+1.9);
     const pl=BABYLON.MeshBuilder.CreateSphere("fuel-light",{diameter:0.26,segments:6},scene);
     pl.parent=pm;pl.position.set(0,0.95,0);pl.material=PM.cyan;pl.isPickable=false;
     clearFloraNear(o.x,o.z,20);
@@ -7156,7 +7325,7 @@ function buildShipCabin() {
     root.position.set(o.x,y-0.35,o.z);
     root.rotation.set(Math.atan2(n.z,n.y)*0.8+(o.tilt||0),o.yaw||0,-Math.atan2(n.x,n.y)*0.8+(o.tilt||0)*0.6);
     const beacon=cargoBody(root);
-    addCollider(o.x,o.z,1.6,y+1.6);
+    addBoxCollider(o.x,o.z,1.75,2.95,o.yaw||0,y+1.7);
     clearFloraNear(o.x,o.z,3.5);
     const poi=addPOI({id:o.id,kind:"cargo",name:o.name,pos:new V3(o.x,y+0.8,o.z),root,ir:4.5,beacon,drop:o.drop});
     if(isLooted(poi))beacon.setEnabled(false);
@@ -7451,7 +7620,7 @@ function buildShipCabin() {
     if (!thrusterMats || !thrusterPlumes.length) return;
     const boosting = !!shipPhys.boosting || (cruise.active && cruise.over);
     const braking = !!(shipPhys.braking || shipPhys.autoLanding);
-    const idle = state.flying && shipOps.parked, g = shipOps.glow; // g: engine output, 0 = off
+    const idle = (state.flying && shipOps.parked) || (!state.flying && !shipOps.unmanned && shipOps.glow > 0.01), g = shipOps.glow; // g: engine output, 0 = off
     const landed = shipPhys.touchdownTimer >= 0 || (!state.flying && !shipOps.unmanned);
     const k = Math.min(1, Math.max(dt, 0.001) * 7.5); // smooth engine spool-up / spool-down
     const power = landed
@@ -7621,8 +7790,9 @@ function buildShipCabin() {
   }
   function updateVtolThrusters(dt, alt) {
     if (!vtolMats || !vtolPlumes.length) return;
-    const climbing = !!(state.flying && (keys.Space || shipPhys.vel.y > 2.0));
-    const landing = !!(state.flying && (shipPhys.autoLanding || shipPhys.autoDescent || keys.KeyC || keys.ControlLeft || keys.ControlRight || (alt < 12 && shipPhys.vel.length() < 20)));
+    const engOn = shipOps.engine === "RUNNING" || shipOps.engine === "STARTING";
+    const climbing = !!(state.flying && !shipOps.parked && engOn && (keys.Space || shipPhys.vel.y > 2.0));
+    const landing = !!(state.flying && !shipOps.parked && engOn && (shipPhys.autoLanding || shipPhys.autoDescent || keys.KeyC || keys.ControlLeft || keys.ControlRight || (alt < 12 && shipPhys.vel.length() < 20)));
     const active = (climbing || landing) && shipPhys.touchdownTimer < 0;
     const vm = vtolMats;
     if (!active) {
@@ -11165,7 +11335,11 @@ function buildShipCabin() {
       beacon.parent=root;beacon.position.set(-3.6,13.2,-3);beacon.material=PM.cyan;beacon.isPickable=false;
       const dome=new BABYLON.TransformNode("research-dome",scene);dome.parent=root;dome.position.set(2,4.8,-1.6);
       placeModel(SPACE_BASE+"Roof_Radar-transformed.glb",dome,2.6).catch(()=>{});
-      for(let lx=-4;lx<=4;lx+=2)for(let lz=-3;lz<=1;lz+=2){const q=W(lx,lz);addCollider(q.x,q.z,1.35,base+5);}
+      const b1=W(0,-1),b2=W(0,2.6);
+      addBoxCollider(b1.x,b1.z,9.8,6.6,yaw,base+5.0);
+      addBoxCollider(b2.x,b2.z,4.8,1.4,yaw,base+4.2);
+      for(const k of [-1,1]){const wp=W(k*4.9,2.2);addBoxCollider(wp.x,wp.z,1.3,1.3,yaw,base+5.0);}
+      const mp=W(-3.6,-3);addCollider(mp.x,mp.z,0.45,base+13.5);
       clearFloraNear(s.x,s.z,12);
       const door=W(0,4.4),out=W(0,8.4);
       const name=names[idx]||`${names[0]} ${idx+1}`;
@@ -11895,6 +12069,7 @@ function buildShipCabin() {
     beacon.parent=root;beacon.position.set(0,8.2,0);beacon.material=glow;beacon.isPickable=false;
     addCollider(o.x+Math.cos(yaw)*5.8,o.z-Math.sin(yaw)*5.8,2.4,y+6);
     addCollider(o.x-Math.cos(yaw)*5.8,o.z+Math.sin(yaw)*5.8,2.4,y+6);
+    addBoxCollider(o.x-Math.sin(yaw)*2.2,o.z-Math.cos(yaw)*2.2,9.2,4.2,yaw,y+6.5);
     clearFloraNear(o.x,o.z,11);
     return addPOI({id:o.id,kind:"cave",name:o.name,pos:new V3(o.x+Math.sin(yaw)*3.2,y+1.4,o.z+Math.cos(yaw)*3.2),root,ir:8.5,beacon});
   }
@@ -11911,7 +12086,10 @@ function buildShipCabin() {
     silo.parent=root;silo.position.set(4.5,3.7,-2.2);silo.material=rust;silo.isPickable=false;
     [[-6,3.8],[1.2,4.5],[3.4,4.2]].forEach(([cx,cz])=>{
       const b=BABYLON.MeshBuilder.CreateBox("mine-crate",{width:2.0,height:1.4,depth:2.6},scene);
-      b.parent=root;b.position.set(cx,0.7,cz);b.rotation.y=(r()-0.5)*0.4;b.material=rust;b.isPickable=false;
+      const ry=(r()-0.5)*0.4;
+      b.parent=root;b.position.set(cx,0.7,cz);b.rotation.y=ry;b.material=rust;b.isPickable=false;
+      const wx=o.x+cx*Math.cos(yaw)+cz*Math.sin(yaw),wz=o.z-cx*Math.sin(yaw)+cz*Math.cos(yaw);
+      addBoxCollider(wx,wz,2.0,2.6,yaw+ry,y+1.6);
     });
     const beacon=BABYLON.MeshBuilder.CreateSphere("mine-beacon",{diameter:0.6,segments:8},scene);
     beacon.parent=root;beacon.position.set(-2.5,15.6,0);beacon.material=amb;beacon.isPickable=false;
@@ -11936,6 +12114,8 @@ function buildShipCabin() {
     const beacon=BABYLON.MeshBuilder.CreateSphere("set-beacon",{diameter:0.65,segments:8},scene);
     beacon.parent=root;beacon.position.set(-6.5,16.4,4);beacon.material=mint;beacon.isPickable=false;
     addCollider(o.x,o.z,4.2,y+4.5);
+    addCollider(o.x+Math.cos(yaw)*8.5-Math.sin(yaw)*4.5,o.z-Math.sin(yaw)*8.5-Math.cos(yaw)*4.5,2.9,y+3.2);
+    addCollider(o.x-Math.cos(yaw)*6.5+Math.sin(yaw)*4,o.z+Math.sin(yaw)*6.5+Math.cos(yaw)*4,0.55,y+16.5);
     clearFloraNear(o.x,o.z,15);
     return addPOI({id:o.id,kind:"settlement",name:o.name,pos:new V3(o.x,y+1.4,o.z),root,ir:9.5,beacon});
   }
@@ -12093,7 +12273,7 @@ function buildShipCabin() {
     const box=(bw,bh,bd,px,py,pz,m,col=true)=>{
       const b=BABYLON.MeshBuilder.CreateBox("city-part",{width:bw,height:bh,depth:bd},scene);
       b.parent=g;b.position.set(px,py,pz);b.material=m;b.isPickable=false;
-      if(col)addCollider(cx+px,cz+pz,Math.min(bw,bd)*0.48,CITY_SITE.y+py+bh/2+0.5);
+      if(col)addBoxCollider(cx+px,cz+pz,bw,bd,0,CITY_SITE.y+py+bh/2+0.5,CITY_SITE.y+py-bh/2);
       return b;
     };
     // Floor slab + ceiling
@@ -12104,19 +12284,14 @@ function buildShipCabin() {
       const up=BABYLON.MeshBuilder.CreateBox("city-upper",{width:w-0.4,height:o.extraH,depth:d-0.4},scene);
       up.parent=g;up.position.set(0,h+o.extraH/2,0);up.material=o.upperMat||mats.glass;up.isPickable=false;
     }
-    // Back, left, right walls (segmented colliders so interior is clear)
-    box(w,h,wallT,0,h/2,-d/2,mats.conc,false);
-    for(let sx=-w/2+2;sx<=w/2-2;sx+=3.2)addCollider(cx+sx,cz-d/2,0.9,CITY_SITE.y+h);
-    box(wallT,h,d,-w/2,h/2,0,mats.conc,false);
-    for(let sz=-d/2+2;sz<=d/2-2;sz+=3.2)addCollider(cx-w/2,cz+sz,0.9,CITY_SITE.y+h);
-    box(wallT,h,d,w/2,h/2,0,mats.conc,false);
-    for(let sz=-d/2+2;sz<=d/2-2;sz+=3.2)addCollider(cx+w/2,cz+sz,0.9,CITY_SITE.y+h);
+    // Back, left, right walls (exact solid box colliders, zero gaps!)
+    box(w,h,wallT,0,h/2,-d/2,mats.conc,true);
+    box(wallT,h,d,-w/2,h/2,0,mats.conc,true);
+    box(wallT,h,d,w/2,h/2,0,mats.conc,true);
     // Front wall split for doorway (+Z facing plaza/street)
     const segW=(w-doorW)/2;
-    box(segW,h,wallT,-(doorW/2+segW/2),h/2,d/2,mats.conc,false);
-    box(segW,h,wallT,(doorW/2+segW/2),h/2,d/2,mats.conc,false);
-    for(let sx=-w/2+1.2;sx<=-doorW/2-0.6;sx+=2.4)addCollider(cx+sx,cz+d/2,0.85,CITY_SITE.y+h);
-    for(let sx=doorW/2+0.6;sx<=w/2-1.2;sx+=2.4)addCollider(cx+sx,cz+d/2,0.85,CITY_SITE.y+h);
+    box(segW,h,wallT,-(doorW/2+segW/2),h/2,d/2,mats.conc,true);
+    box(segW,h,wallT,(doorW/2+segW/2),h/2,d/2,mats.conc,true);
     // Transom lintel above doorway + ajar broken door panel
     box(doorW+0.4,h-3.1,wallT,0,3.1+(h-3.1)/2,d/2,mats.conc,false);
     const door=BABYLON.MeshBuilder.CreateBox("city-door",{width:1.6,height:2.9,depth:0.16},scene);
@@ -12129,6 +12304,7 @@ function buildShipCabin() {
     strip.parent=g;strip.position.set(0,h-0.45,0);strip.material=o.lightMat||mats.amber;strip.isPickable=false;
     const crate=BABYLON.MeshBuilder.CreateBox("city-crate",{width:1.6,height:1.1,depth:1.6},scene);
     crate.parent=g;crate.position.set(2.8,0.55,-d/2+3.6);crate.material=mats.rust;crate.isPickable=false;
+    addBoxCollider(cx+2.8,cz-d/2+3.6,1.65,1.65,0,CITY_SITE.y+1.3);
     const beacon=BABYLON.MeshBuilder.CreateSphere("city-beacon",{diameter:0.55,segments:8},scene);
     beacon.parent=g;beacon.position.set(0,h+0.9,d/2+0.4);beacon.material=o.lightMat||mats.amber;beacon.isPickable=false;
     const poi=addPOI({id:`lysara:city:${o.id}`,kind:o.kind||"settlement",name:o.name,pos:new V3(cx+2.8,CITY_SITE.y+1.2,cz-d/2+3.6),root:g,ir:7.5,beacon});
@@ -12167,6 +12343,7 @@ function buildShipCabin() {
     pz.parent=cityRoot;pz.position.set(CITY_SITE.x,CITY_SITE.y+0.55,CITY_SITE.z);pz.material=mats.conc;pz.isPickable=false;
     const ob=BABYLON.MeshBuilder.CreateBox("city-obelisk",{width:2.1,height:13,depth:2.1},scene);
     ob.parent=cityRoot;ob.position.set(CITY_SITE.x,CITY_SITE.y+6.2,CITY_SITE.z);ob.rotation.z=0.18;ob.material=mats.dark;ob.isPickable=false;
+    addCollider(CITY_SITE.x,CITY_SITE.z,8.0,CITY_SITE.y+1.15);
     addCollider(CITY_SITE.x,CITY_SITE.z,2.4,CITY_SITE.y+13);
     // 3 Seamless Walk-In Hero Buildings around the central plaza
     buildWalkInBuilding(cityRoot,{id:"lobby",name:"APEX TOWER LOBBY",x:CITY_SITE.x-48,z:CITY_SITE.z-52,w:18,d:16,h:5.2,extraH:34,upperMat:mats.glass,lightMat:mats.amber,kind:"settlement"},mats,r);
@@ -12188,7 +12365,7 @@ function buildShipCabin() {
       t.material=isGlass?mats.glass:mats.concTex;t.isPickable=false;
       // Give 2 towers a dramatic leaning/collapsed look
       if(i===3||i===10){t.rotation.z=i===3?0.12:-0.1;t.rotation.x=0.05;}
-      addCollider(bx,bz,Math.max(bw,bd)*0.48,CITY_SITE.y+bh);
+      addBoxCollider(bx,bz,bw,bd,0,CITY_SITE.y+bh);
       // Setback rooftop + antenna + red aviation light on taller towers
       if(bh>36){
         const top=BABYLON.MeshBuilder.CreateBox("city-top",{width:bw*0.58,height:8,depth:bd*0.58},scene);
@@ -12202,7 +12379,9 @@ function buildShipCabin() {
       for(let k=0;k<3;k++){
         const rx=bx+(r()-0.5)*(bw+8),rz=bz+(r()-0.5)*(bd+8),rs=1.2+r()*2.4;
         const rb=BABYLON.MeshBuilder.CreateBox("city-rubble",{width:rs*1.4,height:rs*0.7,depth:rs},scene);
-        rb.parent=cityRoot;rb.position.set(rx,CITY_SITE.y+rs*0.25,rz);rb.rotation.set(r()*0.4,r()*3.1,r()*0.4);rb.material=mats.conc;rb.isPickable=false;
+        const ry=r()*3.1;
+        rb.parent=cityRoot;rb.position.set(rx,CITY_SITE.y+rs*0.25,rz);rb.rotation.set(r()*0.4,ry,r()*0.4);rb.material=mats.conc;rb.isPickable=false;
+        if(rs>1.3)addBoxCollider(rx,rz,rs*1.3,rs*0.95,ry,CITY_SITE.y+rs*0.8);
       }
     });
     // Leaning streetlamps along the main avenues
@@ -12213,6 +12392,7 @@ function buildShipCabin() {
         p.parent=cityRoot;p.position.set(CITY_SITE.x+lx,CITY_SITE.y+3.1,CITY_SITE.z+lz);
         if((idx+s)%3===0)p.rotation.z=(r()-0.5)*0.32;
         p.material=mats.dark;p.isPickable=false;
+        addCollider(CITY_SITE.x+lx,CITY_SITE.z+lz,0.22,CITY_SITE.y+6.5);
         if(r()<0.35){
           const bulb=BABYLON.MeshBuilder.CreateSphere("city-bulb",{diameter:0.42,segments:6},scene);
           bulb.parent=p;bulb.position.y=3.3;bulb.material=mats.amber;bulb.isPickable=false;
@@ -12223,11 +12403,12 @@ function buildShipCabin() {
     for(let i=0;i<14;i++){
       const alongX=i%2===0,bx=CITY_SITE.x+(alongX?(r()-0.5)*210:(r()<0.5?-10:10)),bz=CITY_SITE.z+(alongX?(r()<0.5?-10:10):(r()-0.5)*210);
       const isCar=i%3===0;
-      const m=BABYLON.MeshBuilder.CreateBox("city-prop",{width:isCar?2.3:3.4,height:isCar?1.4:1.0,depth:isCar?4.6:0.75},scene);
+      const bw=isCar?2.3:3.4,bd=isCar?4.6:0.75,ry=(alongX?0:Math.PI/2)+(r()-0.5)*0.35;
+      const m=BABYLON.MeshBuilder.CreateBox("city-prop",{width:bw,height:isCar?1.4:1.0,depth:bd},scene);
       m.parent=cityRoot;m.position.set(bx,CITY_SITE.y+(isCar?0.7:0.5),bz);
-      m.rotation.y=(alongX?0:Math.PI/2)+(r()-0.5)*0.35;
+      m.rotation.y=ry;
       m.material=isCar?mats.rust:mats.conc;m.isPickable=false;
-      addCollider(bx,bz,isCar?1.9:1.1,CITY_SITE.y+1.8);
+      addBoxCollider(bx,bz,bw,bd,ry,CITY_SITE.y+1.8);
     }
     // Two distant smoke plumes over the ruined skyline
     makeSmoke(new V3(CITY_SITE.x+52,CITY_SITE.y+28,CITY_SITE.z-105),V3.Zero(),1.8);
