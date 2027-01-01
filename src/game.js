@@ -3534,9 +3534,10 @@ function buildShipCabin() {
       0, top - 0.17, z, m.amberMetal);
   }
 
-  // Recessed side panel sections.
+  // Recessed side panel sections (skip starboard doorway zone so the hatch stays completely clear).
   for (const side of [-1, 1]) {
     for (const z of [-2.4, -0.7, 1.0]) {
+      if (side === 1 && z === -0.7) continue;
       box(0.035, 0.72, 1.25,
         side * (C.x - 0.105), C.floor + 1.38, z, m.hullDark);
 
@@ -3601,9 +3602,10 @@ function buildShipCabin() {
     }
   }
 
-  // Side-wall ventilation grilles.
+  // Side-wall ventilation grilles (keep starboard doorway clear).
   for (const side of [-1, 1]) {
     for (const z of [-2.0, 1.3]) {
+      if (side === 1 && z === -2.0) continue;
       box(0.035, 0.30, 0.52,
         side * (C.x - 0.08), top - 0.65, z, m.graphite);
 
@@ -3637,9 +3639,9 @@ function buildShipCabin() {
   shipOps.door = box(0.10, 2.0, C.hw * 2,
     X, C.floor + 1.0, C.hz, m.graphite);
 
-  // Door reinforcing rails.
+  // Door reinforcing rails (centered on sliding door).
   box(0.035, 1.65, 0.045,
-    0, 1.0, 0, m.steel, shipOps.door);
+    0, 0, 0, m.steel, shipOps.door);
 
   box(0.12, 0.09, C.hw * 1.8,
     -0.01, 0.42, 0, m.steel, shipOps.door);
@@ -4018,8 +4020,8 @@ function buildShipCabin() {
   // 14. CABLES AND SERVICE CONDUITS
   // --------------------------------------------------
 
-  // Structural cable runs along the ceiling.
-  for (const side of [-1, 1]) {
+  // Structural cable runs along the ceiling (port side only — keeps starboard airlock doorway unobstructed).
+  for (const side of [-1]) {
     const cable = BABYLON.MeshBuilder.CreateTube(
       "cabin-service-cable",
       {
@@ -4107,7 +4109,7 @@ function buildShipCabin() {
   }));
 
   // --------------------------------------------------
-  // 18. EXTERIOR BOARDING RAMP
+  // 18. EXTERIOR HATCH (stairs/ramp removed — sliding blast door only)
   // --------------------------------------------------
 
   const hinge = shipOps.ramp =
@@ -4115,19 +4117,7 @@ function buildShipCabin() {
 
   hinge.parent = shipRoot;
   hinge.position.set(C.x, C.floor - 0.05, C.hz);
-
-  box(2.9, 0.09, C.hw * 2,
-    1.45, 0, 0, m.graphite, hinge);
-
-  for (const side of [-1, 1]) {
-    box(2.9, 0.05, 0.07,
-      1.45, 0.06, side * C.hw, m.steel, hinge);
-  }
-
-  for (let i = 0; i < 5; i++) {
-    box(0.07, 0.05, C.hw * 1.7,
-      0.4 + i * 0.52, 0.06, 0, m.hullLight, hinge);
-  }
+  hinge.setEnabled(false);
 
   // --------------------------------------------------
   // 19. EXTERIOR WIND EFFECT
@@ -4436,10 +4426,8 @@ function buildShipCabin() {
       if(o.monT<=0){o.monT=0.2;drawCabinMonitors();}
     }
     o.door.position.z=CABIN.hz-o.hatchK*CABIN.hw*2*0.97;
-    // ramp: folds up against the hull as the hatch closes, touches the ground when parked
-    o.ramp.setEnabled(o.hatchK>0.02&&!shipSys.crashed);
-    const down=air||o.unmanned?0.5:Math.asin(clamp((shipGroundOffset(currentShip())+CABIN.floor)/2.9,0.05,0.7));
-    o.ramp.rotation.z=BABYLON.Scalar.Lerp(Math.PI/2,-down,o.hatchK);
+    // Stairs/ramp removed — keep only the sliding blast door
+    if(o.ramp)o.ramp.setEnabled(false);
     o.wind.forEach(w=>{const on=wind>0.05;if(w.mesh.isEnabled(false)!==on)w.mesh.setEnabled(on);if(!on)return;
       w.z-=dt*(20+speed)*w.v;if(w.z<-8)w.z=12;w.mesh.position.set(w.x,w.y,w.z);w.mesh.scaling.z=0.5+wind;});
     o.windMat.alpha=0.12+0.3*wind;
@@ -5158,6 +5146,7 @@ function buildShipCabin() {
     updateCruiseLate();
     binoAfterSky();
     updateGPSBar();
+    updateTopCompass();
     drawMinimap();
     if(!$("panelWrap").classList.contains("hidden")){
       if(openMapCanvasRef)drawSurfaceMap(openMapCanvasRef);
@@ -5396,7 +5385,7 @@ function buildShipCabin() {
     const hdg=(((yaw*180/Math.PI)%360)+360)%360;
     if($("gpsArrow"))$("gpsArrow").textContent=arrow;
     if($("gpsTarget")){$("gpsTarget").textContent=tgt.label;$("gpsTarget").style.color=tgt.color;}
-    if($("gpsDist"))$("gpsDist").textContent=tgt.interstellar?`${tgt.ly} LY`:dist>=1000?`${(dist/100).toFixed(1)} KM`:`${Math.round(dist)} M`;
+    if($("gpsDist"))$("gpsDist").textContent=tgt.interstellar?`${tgt.ly} LY`:dist>=1000?`${(dist/1000).toFixed(1)} KM`:`${Math.round(dist)} M`;
     if($("gpsHeading")){
       if(state.flying){const dirs=["N","NE","E","SE","S","SW","W","NW"];$("gpsHeading").textContent=`${dirs[Math.round(hdg/45)%8]} ${String(Math.round(hdg)).padStart(3,"0")}°`;}
       else $("gpsHeading").textContent=`HDG ${String(Math.round(hdg)).padStart(3,"0")}°`;
@@ -5495,8 +5484,8 @@ function buildShipCabin() {
       ctx.restore();
     }
     // Rotating compass letters (N / E / S / W) anchored to world directions
-    ctx.font="bold 9px 'IBM Plex Mono'";ctx.textAlign="center";ctx.textBaseline="middle";
-    [["N",0,-1,"#9de6d3"],["S",0,1,"rgba(180,220,212,0.58)"],["E",1,0,"rgba(180,220,212,0.58)"],["W",-1,0,"rgba(180,220,212,0.58)"]].forEach(([lbl,dx,dz,col])=>{
+    ctx.font="bold 10.5px 'IBM Plex Mono'";ctx.textAlign="center";ctx.textBaseline="middle";
+    [["N",0,-1,"#ffffff"],["S",0,1,"rgba(214,232,238,0.82)"],["E",1,0,"rgba(214,232,238,0.82)"],["W",-1,0,"rgba(214,232,238,0.82)"]].forEach(([lbl,dx,dz,col])=>{
       const [lx,ly]=toRadar(pos.x+dx*range*0.92,pos.z+dz*range*0.92,true);
       ctx.fillStyle=col;ctx.fillText(lbl,lx,ly);
     });
@@ -5505,6 +5494,58 @@ function buildShipCabin() {
     ctx.fillStyle="#ffffff";
     ctx.beginPath();ctx.moveTo(cx,cy-6);ctx.lineTo(cx+4.5,cy+5);ctx.lineTo(cx,cy+2.5);ctx.lineTo(cx-4.5,cy+5);ctx.closePath();ctx.fill();
     ctx.restore();
+    // Distance pill beneath minimap (active GPS target or nearest POI)
+    const rdv=$("radarDistVal");
+    if(rdv){
+      const gt=getActiveGPSTarget();
+      let d=null;
+      if(gt&&!gt.interstellar)d=Math.hypot(gt.x-pos.x,gt.z-pos.z);
+      else{
+        let best=Infinity;
+        for(const p of pois){if(p.space)continue;const dd=Math.hypot(p.pos.x-pos.x,p.pos.z-pos.z);if(dd<best)best=dd;}
+        if(best<Infinity)d=best;
+      }
+      rdv.textContent=d===null?"—":d>=1000?`${(d/1000).toFixed(1)} km`:`${Math.round(d)} m`;
+    }
+    // Live scanner status + battery readout beneath minimap
+    const rsState=$("radarScanState"),rsBatt=$("radarScanBatt"),rsVal=$("radarBattVal"),rsFill=$("rsBattFill");
+    if(rsState&&rsVal){
+      const bp=clamp(Math.round(scanner.battery),0,100);
+      const isChg=state.flying&&scanner.docked&&bp<100;
+      const cls=bp<=0?"empty":scanner.docked?(isChg?"chg":""):scanner.on?"":"off";
+      const lbl=bp<=0?"EMPTY":scanner.docked?(isChg?"CHARGING":"DOCKED"):scanner.on?"SCAN ON":"SCAN OFF";
+      rsState.className="rs-state"+(cls?" "+cls:"");
+      const sb=rsState.querySelector("b");if(sb&&sb.textContent!==lbl)sb.textContent=lbl;
+      rsVal.textContent=`${bp}%`;
+      if(rsBatt)rsBatt.className="rs-batt"+(bp<20?" low":isChg?" chg":"");
+      if(rsFill)rsFill.setAttribute("width",(11.4*bp/100).toFixed(2));
+    }
+  }
+  // Scrolling top-center horizontal compass driven by live camera heading
+  let compassReady=false;
+  const COMP_PX=3.0; // pixels per degree
+  function initTopCompass(){
+    const tr=$("tcTrack");if(!tr||compassReady)return;
+    compassReady=true;
+    const labels={0:"N",90:"E",180:"S",270:"W"};
+    let html="";
+    for(let deg=-360;deg<=720;deg+=15){
+      const norm=((deg%360)+360)%360,x=(deg+360)*COMP_PX;
+      const maj=norm%45===0;
+      html+=`<span class="tc-tick${maj?" maj":""}" style="left:${x}px"></span>`;
+      if(labels[norm])html+=`<span class="tc-lbl${norm===0?" n":""}" style="left:${x}px">${labels[norm]}</span>`;
+    }
+    tr.style.width=`${1080*COMP_PX}px`;
+    tr.innerHTML=html;
+  }
+  function updateTopCompass(){
+    if(IS_TOUCH||state.flying||gear.binoOn||hudHidden)return;
+    const box=$("topCompass"),tr=$("tcTrack");if(!box||!tr)return;
+    if(!compassReady)initTopCompass();
+    const yaw=camera?viewYaw():camState.yaw;
+    const deg=((yaw*180/Math.PI)%360+360)%360;
+    const w=box.clientWidth||340;
+    tr.style.transform=`translateX(${(w/2-(deg+360)*COMP_PX).toFixed(1)}px)`;
   }
   function drawSystemMap(canvasEl){
     if(!canvasEl)return;
@@ -5757,7 +5798,248 @@ function buildShipCabin() {
     ctx.lineCap="round";ctx.lineJoin="round";
     ctx.shadowColor="rgba(0,0,0,0.45)";ctx.shadowBlur=3; // legibility over bright sky, not a glow
     if(shipPhys.camMode===1)drawCockpitHUD(ctx,W,H,P);
+    else if(!IS_TOUCH&&!hudHidden&&!cruise.active&&jump.phase!=="tunnel"&&!$("game-shell").classList.contains("menu-open"))drawExteriorArcsHUD(ctx,W,H);
     drawGunHUD(ctx,W,H,P,focal,view);
+  }
+  function drawSegArc(ctx,cx,cy,r,a0,a1,pct,segs,width,fillCol,dimCol="rgba(180,210,220,0.14)"){
+    const gap=0.011,span=(a1-a0)/segs,lit=Math.round(clamp(pct,0,1)*segs);
+    ctx.lineCap="butt";ctx.lineWidth=width;
+    for(let i=0;i<segs;i++){
+      const s=a0+i*span+gap*0.5,e=a0+(i+1)*span-gap*0.5;
+      ctx.beginPath();ctx.arc(cx,cy,r,s,e,false);
+      ctx.strokeStyle=i<lit?fillCol:dimCol;
+      ctx.stroke();
+    }
+    ctx.lineCap="round";
+  }
+  function drawExteriorArcsHUD(ctx,W,H){
+    const sc=currentShip(),spd=shipPhys.vel.length(),kmh=Math.round(spd*14);
+    const maxKmh=Math.max(400,Math.round((shipPhys.boosting?1150:780)*(sc.speedMul||1)/50)*50);
+    const spdPct=clamp(kmh/maxKmh,0,1);
+    const alt=Math.max(0,shipRoot.position.y-heightAt(shipRoot.position.x,shipRoot.position.z));
+    const yaw=shipRoot.rotation.y,hdg=(((yaw*180/Math.PI)%360)+360)%360;
+    const dirs=["N","NE","E","SE","S","SW","W","NW"];
+    const dirW=dirs[Math.round(hdg/45)%8];
+    const shPct=clamp(shipPhys.shields/100,0,1);
+    const huPct=clamp(shipSys.hull/100,0,1);
+    const fuPct=clamp(shipSys.fuel/100,0,1);
+    const cx=W*0.5,cy=H*0.50;
+    const arcR=Math.min(H*0.66,W*0.37);
+    const mono="'IBM Plex Mono',monospace",cond="'Barlow Condensed',sans-serif";
+    const C_CYAN="#55d4f5",C_GREEN="#6ae08a",C_AMBER="#f0a848",C_RED="#ef6a5a",C_DIM="rgba(218,236,242,0.58)",C_TXT="#eef8fb";
+
+    ctx.save();
+    ctx.shadowColor="rgba(0,0,0,0.65)";ctx.shadowBlur=4;
+
+    // ---------------------------------------------------------
+    // 1. TOP NAVIGATION TAPE + ATMOSPHERIC STATUS PILL
+    // ---------------------------------------------------------
+    const tapeW=Math.min(440,W*0.38),tapeY=28,ppd=tapeW/96;
+    const gt=getActiveGPSTarget();
+    let navLabel=(currentPlanet?.name||"UNKNOWN");
+    let navDist="—";
+    if(gt){
+      navLabel=gt.label||navLabel;
+      if(gt.interstellar)navDist=`${gt.ly} LY`;
+      else{
+        const d=Math.hypot(gt.x-shipRoot.position.x,gt.z-shipRoot.position.z);
+        navDist=d>=1000?`${(d/1000).toFixed(1)} KM`:`${Math.round(d)} M`;
+      }
+    }else if(alt>12){
+      navDist=`ALT ${Math.round(alt)} M`;
+    }
+    // Top text strip: IGNIS-7 | 54.6 KM | NW 297°
+    ctx.font=`600 11px ${mono}`;ctx.textBaseline="middle";
+    const s1=navLabel,s2=`${navDist}`,s3=`${dirW} ${String(Math.round(hdg)).padStart(3,"0")}°`;
+    const g1="  |  ";
+    const tw1=ctx.measureText(s1).width,tg=ctx.measureText(g1).width,tw2=ctx.measureText(s2).width,tw3=ctx.measureText(s3).width;
+    let tx=cx-(tw1+tg+tw2+tg+tw3)/2;
+    ctx.textAlign="left";
+    ctx.fillStyle=C_AMBER;ctx.fillText(s1,tx,15);tx+=tw1;
+    ctx.fillStyle="rgba(200,224,232,0.42)";ctx.fillText(g1,tx,15);tx+=tg;
+    ctx.fillStyle=C_TXT;ctx.fillText(s2,tx,15);tx+=tw2;
+    ctx.fillStyle="rgba(200,224,232,0.42)";ctx.fillText(g1,tx,15);tx+=tg;
+    ctx.fillStyle=C_TXT;ctx.fillText(s3,tx,15);
+
+    // Compass tick line with subtle horizontal fade
+    ctx.save();
+    ctx.beginPath();ctx.rect(cx-tapeW/2,tapeY-2,tapeW,20);ctx.clip();
+    const grad=ctx.createLinearGradient(cx-tapeW/2,0,cx+tapeW/2,0);
+    grad.addColorStop(0,"rgba(220,240,246,0)");grad.addColorStop(0.18,"rgba(220,240,246,0.45)");
+    grad.addColorStop(0.5,"rgba(220,240,246,0.75)");grad.addColorStop(0.82,"rgba(220,240,246,0.45)");grad.addColorStop(1,"rgba(220,240,246,0)");
+    ctx.strokeStyle=grad;ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(cx-tapeW/2,tapeY+3);ctx.lineTo(cx+tapeW/2,tapeY+3);ctx.stroke();
+    for(let d=Math.floor((hdg-50)/2)*2;d<=hdg+50;d+=2){
+      const x=cx+(d-hdg)*ppd,alpha=clamp(1.15-Math.abs(x-cx)/(tapeW*0.48),0,1);
+      if(alpha<=0.02)continue;
+      const dd=((d%360)+360)%360,maj=dd%10===0;
+      ctx.globalAlpha=alpha*(maj?0.78:0.38);
+      ctx.strokeStyle="#dceef4";ctx.lineWidth=maj?1.3:1;
+      ctx.beginPath();ctx.moveTo(x,tapeY+3);ctx.lineTo(x,tapeY+(maj?11:7));ctx.stroke();
+    }
+    ctx.restore();
+    // Center upward chevron pointer under compass
+    ctx.fillStyle=C_CYAN;ctx.beginPath();ctx.moveTo(cx,tapeY+15);ctx.lineTo(cx-4,tapeY+20);ctx.lineTo(cx+4,tapeY+20);ctx.closePath();ctx.fill();
+
+    // Compact atmospheric status pill
+    const atmoTxt=alt>=220?"DEEP SPACE · NO ATMOSPHERE":alt>=110?"UPPER ATMOSPHERE - LOW ORBIT":alt>=38?"LOWER ATMOSPHERE":"SURFACE FLIGHT";
+    ctx.font=`600 9.5px ${mono}`;
+    const pillW=ctx.measureText(atmoTxt).width+26,pillH=20,pillY=tapeY+28;
+    ctx.fillStyle="rgba(8,18,24,0.56)";
+    ctx.strokeStyle="rgba(165,212,226,0.38)";ctx.lineWidth=1;
+    ctx.beginPath();ctx.roundRect(cx-pillW/2,pillY,pillW,pillH,10);ctx.fill();ctx.stroke();
+    ctx.fillStyle=alt>=220?"#c8d8ff":C_TXT;ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.fillText(atmoTxt,cx,pillY+pillH/2+0.5);
+
+    // ---------------------------------------------------------
+    // 2. SUBTLE CENTER PITCH HORIZON ARCS (+5° / 0° / -5°)
+    // ---------------------------------------------------------
+    const pOff=clamp(shipRoot.rotation.x,-0.35,0.35)*80;
+    ctx.save();
+    ctx.translate(cx,cy+10);
+    ctx.rotate(clamp(-shipRoot.rotation.z,-0.45,0.45)*0.45);
+    const pr=Math.min(200,W*0.16);
+    [-1,1].forEach(side=>{
+      const aBase=side>0?0:Math.PI;
+      ctx.strokeStyle="rgba(218,240,246,0.32)";ctx.lineWidth=1;
+      ctx.beginPath();ctx.arc(0,pOff*0.25,pr,aBase-0.36,aBase+0.36,false);ctx.stroke();
+      for(let k=-5;k<=5;k++){
+        const a=aBase+side*(k*0.068),maj=k%5===0,len=maj?12:5;
+        const x1=Math.cos(a)*pr,y1=Math.sin(a)*pr+pOff*0.25;
+        const x2=Math.cos(a)*(pr-len),y2=Math.sin(a)*(pr-len)+pOff*0.25;
+        ctx.strokeStyle=maj?"rgba(235,248,252,0.72)":"rgba(218,240,246,0.32)";
+        ctx.lineWidth=maj?1.3:1;
+        ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+        if(maj){
+          const lx=Math.cos(a)*(pr+18),ly=Math.sin(a)*(pr+18)+pOff*0.25;
+          ctx.font=`500 9.5px ${mono}`;ctx.fillStyle="rgba(235,248,252,0.78)";
+          ctx.textAlign="center";ctx.textBaseline="middle";
+          ctx.fillText(k===0?"0°":`${k<0?"+":"−"}5°`,lx,ly);
+        }
+      }
+    });
+    ctx.restore();
+
+    // ---------------------------------------------------------
+    // 3. LEFT CURVED FLIGHT ARC (SPEED + ALTITUDE + HEADING)
+    // ---------------------------------------------------------
+    const lA0=Math.PI-0.46,lA1=Math.PI+0.46; // bottom-left -> top-left
+    const lCx=cx-W*0.02,lCy=cy+8;
+    // Outer decorative frame bracket
+    ctx.strokeStyle="rgba(215,238,246,0.28)";ctx.lineWidth=1.1;
+    ctx.beginPath();ctx.arc(lCx,lCy,arcR+18,lA0-0.02,lA1+0.02,false);ctx.stroke();
+    // Segmented speed throttle gauge (bottom to top)
+    const spdColor=shipPhys.boosting?"#7ef4ff":C_CYAN;
+    drawSegArc(ctx,lCx,lCy,arcR,lA0,lA1,spdPct,42,10,spdColor,"rgba(180,220,232,0.16)");
+    // Inner thin scale arc with numeric labels
+    ctx.strokeStyle="rgba(215,238,246,0.24)";ctx.lineWidth=1;
+    ctx.beginPath();ctx.arc(lCx,lCy,arcR-14,lA0,lA1,false);ctx.stroke();
+    [0,0.25,0.5,0.75,1].forEach(f=>{
+      const a=lA0+(lA1-lA0)*f,vx=lCx+Math.cos(a)*(arcR-14),vy=lCy+Math.sin(a)*(arcR-14);
+      const vx2=lCx+Math.cos(a)*(arcR-21),vy2=lCy+Math.sin(a)*(arcR-21);
+      ctx.strokeStyle="rgba(225,244,250,0.5)";ctx.beginPath();ctx.moveTo(vx,vy);ctx.lineTo(vx2,vy2);ctx.stroke();
+      const lx=lCx+Math.cos(a)*(arcR-34),ly=lCy+Math.sin(a)*(arcR-34);
+      ctx.font=`500 9.5px ${mono}`;ctx.fillStyle=C_DIM;ctx.textAlign="center";ctx.textBaseline="middle";
+      ctx.fillText(String(Math.round(maxKmh*f)),lx,ly);
+    });
+    // Primary Speed readout anchored beside left arc
+    const spX=lCx-arcR-14,spY=lCy+18;
+    ctx.textAlign="right";ctx.textBaseline="middle";
+    ctx.font=`600 28px ${cond}`;ctx.fillStyle=C_TXT;
+    ctx.fillText(`${kmh}`,spX-34,spY);
+    ctx.font=`600 10px ${mono}`;ctx.fillStyle=C_CYAN;
+    ctx.fillText("KM/H",spX,spY+4);
+    ctx.font=`500 8.5px ${mono}`;ctx.fillStyle=C_DIM;
+    ctx.fillText(shipPhys.boosting?"BOOST / THR":"VEL / SPEED",spX,spY+19);
+
+    // Vertical Altitude + Heading readout just inboard of left arc
+    const altX=lCx-arcR+56,altY=lCy+2;
+    ctx.strokeStyle="rgba(210,235,242,0.28)";ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(altX-6,altY-58);ctx.lineTo(altX-6,altY+58);ctx.stroke();
+    for(let i=-4;i<=4;i++){
+      const y=altY+i*14,len=i%2===0?6:3;
+      ctx.beginPath();ctx.moveTo(altX-6,y);ctx.lineTo(altX-6-len,y);ctx.stroke();
+    }
+    ctx.fillStyle=C_CYAN;ctx.beginPath();ctx.moveTo(altX-4,altY);ctx.lineTo(altX+2,altY-3.5);ctx.lineTo(altX+2,altY+3.5);ctx.closePath();ctx.fill();
+    ctx.textAlign="left";
+    ctx.font=`500 9px ${mono}`;ctx.fillStyle=C_DIM;ctx.fillText("ALT:",altX+8,altY-18);
+    ctx.font=`600 21px ${cond}`;ctx.fillStyle=C_TXT;ctx.fillText(`${Math.round(alt)} M`,altX+8,altY+1);
+    ctx.font=`500 9.5px ${mono}`;ctx.fillStyle=C_DIM;ctx.fillText(`HDG ${String(Math.round(hdg)).padStart(3,"0")}°`,altX+8,altY+21);
+
+    // ---------------------------------------------------------
+    // 4. RIGHT CURVED FLIGHT ARC (SHIELD · HULL · FUEL)
+    // ---------------------------------------------------------
+    const rCx=cx+W*0.02,rCy=cy+8;
+    const rA0=-0.46,rA1=0.46; // top-right -> bottom-right
+    ctx.strokeStyle="rgba(215,238,246,0.28)";ctx.lineWidth=1.1;
+    ctx.beginPath();ctx.arc(rCx,rCy,arcR+18,rA0-0.02,rA1+0.02,false);ctx.stroke();
+    const hullCol=huPct<0.3?C_RED:huPct<0.6?C_AMBER:C_GREEN;
+    const fuelCol=fuPct<0.22?C_RED:C_AMBER;
+    const shldCol=shPct<0.25?C_AMBER:C_CYAN;
+    const bands=[
+      {label:"SHIELD",val:`${Math.round(shipPhys.shields)}%`,pct:shPct,col:shldCol,a0:-0.45,a1:-0.17},
+      {label:"HULL",val:`${Math.round(shipSys.hull)}%`,pct:huPct,col:hullCol,a0:-0.13,a1:0.15},
+      {label:"FUEL",val:`${Math.round(shipSys.fuel)}%`,pct:fuPct,col:fuelCol,a0:0.19,a1:0.45}
+    ];
+    bands.forEach(b=>{
+      // Fill upward from bottom of band to top of band
+      const span=b.a1-b.a0,segs=16,lit=Math.round(clamp(b.pct,0,1)*segs),gap=0.008,step=span/segs;
+      ctx.lineCap="butt";ctx.lineWidth=9;
+      for(let i=0;i<segs;i++){
+        const s=b.a1-(i+1)*step+gap*0.5,e=b.a1-i*step-gap*0.5;
+        ctx.beginPath();ctx.arc(rCx,rCy,arcR,s,e,false);
+        ctx.strokeStyle=i<lit?b.col:"rgba(180,220,232,0.14)";
+        ctx.stroke();
+      }
+      ctx.lineCap="round";
+      const mid=(b.a0+b.a1)/2;
+      const lx=rCx+Math.cos(mid)*(arcR+28),ly=rCy+Math.sin(mid)*(arcR+28);
+      ctx.textAlign="left";ctx.textBaseline="middle";
+      ctx.font=`600 9.5px ${mono}`;ctx.fillStyle=C_DIM;ctx.fillText(b.label,lx,ly-9);
+      ctx.font=`600 20px ${cond}`;ctx.fillStyle=C_TXT;ctx.fillText(b.val,lx,ly+9);
+      // Small colored dot indicator on inner edge
+      const dx=rCx+Math.cos(mid)*(arcR-14),dy=rCy+Math.sin(mid)*(arcR-14);
+      ctx.fillStyle=b.col;ctx.beginPath();ctx.arc(dx,dy,2.6,0,Math.PI*2);ctx.fill();
+    });
+
+    // Quick status indicators inboard of right arc (PWR / SYS)
+    const stX=rCx+arcR-106,stY=rCy+6;
+    const pwrOk=shipSys.fuel>15&&shipOps.engine==="RUNNING";
+    const sysOk=shipSys.hull>40&&hatchSecure();
+    const pwrTxt=shipOps.engine==="OFF"?"PWR: OFFLINE":shipOps.engine==="STARTING"?"PWR: SPOOL":shipSys.fuel<=15?"PWR: LOW":"PWR: NOMINAL";
+    const sysTxt=shipSys.hull<=40?"SYS: DMG":!hatchSecure()?"SYS: HATCH":"SYS: OK";
+    [[pwrTxt,pwrOk?C_CYAN:C_AMBER,-11],[sysTxt,sysOk?C_GREEN:C_AMBER,11]].forEach(([txt,col,oy])=>{
+      ctx.fillStyle=col;ctx.fillRect(stX,stY+oy-4,8,8);
+      ctx.strokeStyle="rgba(255,255,255,0.28)";ctx.lineWidth=1;ctx.strokeRect(stX,stY+oy-4,8,8);
+      ctx.font=`600 9.5px ${mono}`;ctx.fillStyle=C_TXT;ctx.textAlign="left";ctx.textBaseline="middle";
+      ctx.fillText(txt,stX+14,stY+oy+0.5);
+    });
+
+    // ---------------------------------------------------------
+    // 5. BOTTOM-RIGHT COMPACT FLIGHT CHIPS (STAB · CAM · BOOST)
+    // ---------------------------------------------------------
+    const chips=[
+      [shipPhys.autoLevel?"STAB: ACT":"STAB: FREE",shipPhys.autoLevel?C_CYAN:C_AMBER],
+      [SHIP_CAM_NAMES[shipPhys.camMode]||"CHASE",C_TXT],
+      [shipPhys.boosting?"BOOST: ON":shipPhys.boostEnergy>=95?"BOOST: RDY":`BOOST: ${Math.round(shipPhys.boostEnergy)}%`,shipPhys.boosting?C_CYAN:shipPhys.boostEnergy<25?C_AMBER:C_GREEN]
+    ];
+    ctx.font=`600 9px ${mono}`;
+    let rightX=W-22;const chipY=H-36,chipH=20;
+    for(let i=chips.length-1;i>=0;i--){
+      const [txt,col]=chips[i],cw=ctx.measureText(txt).width+16;
+      const bx=rightX-cw;
+      ctx.fillStyle="rgba(8,18,24,0.68)";
+      ctx.strokeStyle=i===2&&shipPhys.boosting?C_CYAN:"rgba(165,212,226,0.34)";
+      ctx.lineWidth=1;
+      ctx.beginPath();ctx.roundRect(bx,chipY,cw,chipH,3);ctx.fill();ctx.stroke();
+      ctx.fillStyle=col;ctx.textAlign="center";ctx.textBaseline="middle";
+      ctx.fillText(txt,bx+cw/2,chipY+chipH/2+0.5);
+      rightX=bx-6;
+    }
+    ctx.font=`600 10px ${mono}`;ctx.fillStyle=C_DIM;ctx.textAlign="right";
+    ctx.fillText(`${kmh} KM/H`,W-22,chipY-10);
+
+    ctx.restore();
   }
   function hudText(ctx,txt,x,y,size,color,align="center",weight=500){
     ctx.font=`${weight} ${size}px 'Barlow Condensed',sans-serif`;ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline="middle";ctx.fillText(txt,x,y);
@@ -6317,6 +6599,12 @@ function buildShipCabin() {
     weaponState.zoomIdx=clamp(weaponState.zoomIdx+dir,0,n-1);
     updateScopeLabel();
   }
+  const WPN_SILS={
+    pulse:`<path d="M2 11h9l2-2h22l2-2h16l2 2h22v4h-7l-2 2H46l-2 5h-6l1-5H26l-3 8h-5l2-8H12l-3 4H2z"/><rect x="49" y="4" width="12" height="2" rx=".5" opacity=".72"/><rect x="77" y="10" width="9" height="2.2" rx=".5" opacity=".88"/>`,
+    plasma:`<path d="M3 10h12l3-3h26l3 2h14v7H49l-3 3H34l-3 6h-6l2-6H14l-4 3H3z"/><circle cx="67" cy="12.5" r="4" opacity=".85"/><rect x="30" y="4" width="14" height="2.4" rx="1" opacity=".7"/>`,
+    rail:`<path d="M1 12h12l2-2h28l2-2h14l2 2h25v3H61l-2 2H42l-2 6h-5l1-6H22l-3 5h-5l2-5H1z"/><rect x="48" y="4" width="16" height="2.5" rx=".5" opacity=".78"/>`,
+    longshot:`<path d="M1 12h11l2-2h18l2-2h14l2 2h36v2.6H52l-2 2H37l-2 6h-4l1-6H19l-3 5h-4l1.5-5H1z"/><path d="M30 4h22v3H30z" opacity=".82"/><circle cx="54" cy="5.5" r="1.4" opacity=".9"/>`
+  };
   function updateWeaponHUD(){
     const ws=weaponState,w=WEAPONS[ws.index],ammo=ws.ammo[ws.index],cells=state.inventory["Energy Cells"];
     const key=`${ws.index}|${ammo}|${cells}|${ws.reloading>0}`;
@@ -6324,6 +6612,8 @@ function buildShipCabin() {
     $("weaponName").textContent=w.short;
     $("ammoMag").textContent=ws.reloading>0?"RELOADING":`${ammo} / ${w.mag}`;
     $("ammoReserve").textContent=`${cells} CELLS`;
+    const wm=$("weaponMode");if(wm)wm.textContent=w.auto?"AUTO":w.blastRadius?"BLAST":w.pierce?"RAIL":"SEMI";
+    const sil=$("wpnSil");if(sil&&WPN_SILS[w.id])sil.innerHTML=WPN_SILS[w.id];
     const lit=Math.ceil(ammo/w.mag*10);
     document.querySelectorAll(".tool-charge span").forEach((sp,i)=>sp.classList.toggle("off",i>=lit));
     document.querySelectorAll(".weapon-slots b").forEach((b,i)=>b.classList.toggle("active",i===ws.index));
@@ -9663,8 +9953,9 @@ function buildShipCabin() {
     // Emergency environmental warning banner
     const box=$("envAlert");if(!box)return;
     let main="",sub="",level="";
+    const fmtCD=s=>{s=Math.max(0,Math.ceil(s));const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),ss=s%60;return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(ss).padStart(2,"0")}`;};
     if(!inSpace&&W.next&&hazardous(W.next)&&W.warnT>0){
-      main=`INCOMING · ${W.next.name} IN ${Math.ceil(W.warnT/settings.timeSpeed)}S`;sub=W.next.advice||"SEEK SHELTER";level="warn";
+      main=`${W.next.name} Incoming`;sub=fmtCD(W.warnT/settings.timeSpeed);level="warn";
     }else if(hazardous(env.w)&&env.s>0.15){
       const sh=env.shelter;
       main=`${env.w.name}${env.hazardDps>0.05?` · −${env.hazardDps.toFixed(1)} HP/S`:""}`;
@@ -10139,6 +10430,19 @@ function buildShipCabin() {
     updateBinoIntel(dt);
     updateBinoTouch();
     drawBinocularsHUD(dt);
+    // Sync compact bottom-left active tool icon & highlight
+    const tb=$("eqToolBtn"),ti=$("eqToolIcon");
+    if(tb&&ti){
+      const torchActive=!!gear.torchOn&&!gear.binoOn;
+      tb.classList.toggle("active",!!(gear.binoOn||gear.torchOn));
+      const mode=torchActive?"torch":"bino";
+      if(tb.dataset.mode!==mode){
+        tb.dataset.mode=mode;
+        ti.innerHTML=mode==="torch"
+          ?`<path d="M9 2h6v3l2 3v3h-2v9a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2v-9H7V8l2-3V2zm3 11a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4z"/>`
+          :`<path d="M5 6h4l1 4h4l1-4h4l1.5 6.5a4.5 4.5 0 1 1-8.8 1.5h-.4a4.5 4.5 0 1 1-8.8-1.5L5 6zm2 9.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>`;
+      }
+    }
   }
 
   /* ======================================================================
@@ -12416,6 +12720,30 @@ function buildShipCabin() {
     clearFloraNear(CITY_SITE.x,CITY_SITE.z,CITY_SITE.half+10);
   }
 
+  // Wire compact equipment bar, bag popover, and clickable 1-4 weapon slots
+  if($("eqToolBtn"))$("eqToolBtn").addEventListener("click",e=>{e.stopPropagation();if(gear.torchOn&&!gear.binoOn)toggleTorch();else toggleBinoculars();});
+  if($("eqBagBtn")&&$("eqMenu")){
+    const menu=$("eqMenu");
+    $("eqBagBtn").addEventListener("click",e=>{e.stopPropagation();menu.classList.toggle("hidden");});
+    menu.querySelectorAll("[data-eq]").forEach(btn=>btn.addEventListener("click",e=>{
+      e.stopPropagation();menu.classList.add("hidden");
+      const k=btn.dataset.eq;
+      if(k==="bino")toggleBinoculars();
+      else if(k==="torch")toggleTorch();
+      else if(k==="scanner")toggleScanner();
+      else if(k==="med")useItem("Med Injector");
+      else if(k==="o2")useItem("O₂ Canister");
+      else if(k==="therm")useItem("Thermal Gel");
+      else if(k==="filter")useItem("Hazard Filter");
+    }));
+    menu.querySelectorAll("[data-panel]").forEach(btn=>btn.addEventListener("click",e=>{
+      e.stopPropagation();menu.classList.add("hidden");openPanel(btn.dataset.panel);
+    }));
+    window.addEventListener("click",()=>menu.classList.add("hidden"));
+  }
+  document.querySelectorAll(".weapon-slots b[data-slot]").forEach(b=>b.addEventListener("click",e=>{
+    e.stopPropagation();if(!state.flying&&!state.dead)selectWeapon(Number(b.dataset.slot));
+  }));
   $("game-shell").classList.add("mouse-free"); // until the first click captures the mouse
   makeScene();
   updateObjective();

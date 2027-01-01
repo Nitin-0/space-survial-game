@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./src/styles.css?v=cabin2">
+  <link rel="stylesheet" href="./src/styles.css?v=hud7">
   <script src="https://cdn.babylonjs.com/v9.40.0/babylon.js"></script>
   <script src="https://cdn.babylonjs.com/v9.40.0/loaders/babylonjs.loaders.min.js"></script>
 </head>
@@ -32,6 +32,11 @@
       <span id="gpsDist">18 M</span>
       <i></i>
       <span id="gpsHeading">HDG 180°</span>
+    </div>
+    <!-- Top-center horizontal compass (desktop on-foot) -->
+    <div class="top-compass" id="topCompass" aria-hidden="true">
+      <div class="tc-track" id="tcTrack"></div>
+      <span class="tc-caret"></span>
     </div>
     <!-- Exploration scanner bearing strip (N) + space alert (always on in deep space) -->
     <div class="scan-hud" id="scanHud">
@@ -89,8 +94,13 @@
         <div class="scanner-head"><span>RADAR / SCAN ARRAY</span><span id="scannerState">STANDBY</span></div>
         <div class="radar-wrap">
           <button type="button" class="minimap-btn" id="minimapBtn" title="Open Surface Map (M)">
-            <canvas id="minimapCanvas" width="144" height="144"></canvas>
+            <canvas id="minimapCanvas" width="160" height="160"></canvas>
           </button>
+        </div>
+        <div class="radar-dist" id="radarDist" aria-hidden="true"><svg viewBox="0 0 16 12" width="12" height="9" fill="currentColor"><path d="M1 11 6 2l3.2 5.4L11.2 5l4 6z"/></svg><span id="radarDistVal">—</span></div>
+        <div class="radar-scan-row" id="radarScanRow">
+          <span class="rs-state" id="radarScanState"><i class="rs-dot"></i><b>SCAN ON</b></span>
+          <span class="rs-batt" id="radarScanBatt"><svg viewBox="0 0 20 11" width="15" height="9" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1" y="1.5" width="15" height="8" rx="1"/><rect x="17" y="3.5" width="2" height="4" rx=".5" fill="currentColor" stroke="none"/><rect id="rsBattFill" x="2.8" y="3.2" width="11.4" height="4.6" rx=".5" fill="currentColor" stroke="none"/></svg><b id="radarBattVal">100%</b></span>
         </div>
         <div class="scan-dev">
           <div class="meter-row batt-row"><span class="batt-icon" aria-hidden="true"><svg viewBox="0 0 22 12" width="18" height="10" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1" y="1.5" width="17" height="9" rx="1"/><rect x="19" y="4" width="2" height="4" rx=".5" fill="currentColor" stroke="none"/><rect x="3" y="3.5" width="3" height="5" fill="currentColor" stroke="none"/><rect x="7.5" y="3.5" width="3" height="5" fill="currentColor" stroke="none"/><rect x="12" y="3.5" width="3" height="5" fill="currentColor" stroke="none"/></svg></span><div class="meter"><i id="scanBattBar" class="scanc"></i></div><b id="scanBattV">100</b></div>
@@ -266,8 +276,34 @@
     </div>
     <div class="lock-hint" id="lockHint">CLICK TO CAPTURE MOUSE · ESC TO RELEASE</div>
     <div class="bottom-left"><span class="key-hint"><kbd>W A S D</kbd> MOVE</span><span class="key-hint"><kbd>LMB</kbd> FIRE</span><span class="key-hint"><kbd>RMB</kbd> AIM</span><span class="key-hint"><kbd>SHIFT</kbd> SPRINT</span><span class="key-hint"><kbd>SPACE</kbd> JUMP</span><span class="key-hint"><kbd>Q</kbd> 1ST / 3RD VIEW</span><span class="key-hint"><kbd>N</kbd> SCANNER</span><span class="key-hint"><kbd>K</kbd> SHIP</span><span class="key-hint"><kbd>Z X V</kbd> MED / O₂ / THERMAL</span><span class="key-hint"><kbd>U</kbd> HIDE HUD</span><span class="key-hint"><kbd>Y</kbd> FILTER</span><span class="key-hint"><kbd>O</kbd> SETTINGS</span></div>
-    <div class="bottom-center"><div class="interaction" id="interaction"> <kbd>G</kbd> <span>COLLECT RESOURCE</span></div><div class="interaction secondary" id="scanInteraction"><kbd>E</kbd><span>SCAN TARGET</span></div></div>
-    <div class="bottom-right"><div class="wpn-card"><svg class="wpn-sil" viewBox="0 0 76 28" width="66" height="24" fill="currentColor" aria-hidden="true"><path d="M2 10h8l2-2h18l2-2h13l2 2h19v4h-6l-2 2H42l-2 4h-6l1-4H24l-3 8h-5l2-8H11l-3 4H2z"/><rect x="44" y="4" width="10" height="2" rx=".5" opacity=".7"/><rect x="66" y="9" width="8" height="2.2" rx=".5" opacity=".85"/></svg><div class="wpn-info"><div class="tool-label">WEAPON <b id="weaponName">PULSE RIFLE</b></div><div class="ammo-readout"><b id="ammoMag">30 / 30</b> <span id="ammoReserve">90 CELLS</span></div></div></div><div class="weapon-slots"><b class="active">1</b><b>2</b><b>3</b><b>4</b></div><div class="tool-charge"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="weapon-note">FIRE <kbd>LMB</kbd>/<kbd>T</kbd> · AIM <kbd>RMB</kbd> · RELOAD <kbd>R</kbd> · <kbd>1-4</kbd> SWITCH</div></div>
+    <!-- Compact 2-icon equipment bar (bottom-left desktop on-foot): active tool + bag popover -->
+    <div class="equip-bar" id="equipBar">
+      <button type="button" class="eq-btn" id="eqToolBtn" title="Active Tool (B / L)" aria-label="Toggle active tool">
+        <svg id="eqToolIcon" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M5 6h4l1 4h4l1-4h4l1.5 6.5a4.5 4.5 0 1 1-8.8 1.5h-.4a4.5 4.5 0 1 1-8.8-1.5L5 6zm2 9.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
+      </button>
+      <button type="button" class="eq-btn eq-bag" id="eqBagBtn" title="Gear &amp; Menus" aria-label="Open gear menu">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M9 4a3 3 0 0 1 6 0v1h2a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h2V4zm2 1h2V4a1 1 0 0 0-2 0v1zm-3 6v2h8v-2H8zm2 4v2h4v-2h-4z"/></svg>
+      </button>
+      <div class="eq-menu hidden" id="eqMenu" role="menu">
+        <button type="button" data-eq="bino"><span>Binoculars</span><kbd>B</kbd></button>
+        <button type="button" data-eq="torch"><span>Torch</span><kbd>L</kbd></button>
+        <button type="button" data-eq="scanner"><span>Scanner</span><kbd>N</kbd></button>
+        <hr>
+        <button type="button" data-eq="med"><span>Med Injector</span><kbd>Z</kbd></button>
+        <button type="button" data-eq="o2"><span>O₂ Canister</span><kbd>X</kbd></button>
+        <button type="button" data-eq="therm"><span>Thermal Gel</span><kbd>V</kbd></button>
+        <button type="button" data-eq="filter"><span>Hazard Filter</span><kbd>Y</kbd></button>
+        <hr>
+        <button type="button" data-panel="inventory"><span>Inventory</span><kbd>I</kbd></button>
+        <button type="button" data-panel="craft"><span>Crafting</span><kbd>C</kbd></button>
+        <button type="button" data-panel="discoveries"><span>Logbook</span><kbd>J</kbd></button>
+        <button type="button" data-panel="map"><span>Star Map</span><kbd>M</kbd></button>
+        <button type="button" data-panel="ship"><span>Ship</span><kbd>K</kbd></button>
+      </div>
+    </div>
+    <div class="bottom-center"><div class="interaction" id="interaction"> <kbd>G</kbd> <span>COLLECT RESOURCE</span></div></div>
+    <div class="interaction secondary scan-side" id="scanInteraction"><span class="sc-ico" aria-hidden="true"><svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="9" cy="9" r="3"/><path d="M9 1.5v3M9 13.5v3M1.5 9h3M13.5 9h3"/></svg></span><kbd>E</kbd><span>SCAN</span></div>
+    <div class="bottom-right"><div class="wpn-card"><svg class="wpn-sil" id="wpnSil" viewBox="0 0 88 28" width="84" height="28" fill="currentColor" aria-hidden="true"><path d="M2 11h9l2-2h22l2-2h16l2 2h22v4h-7l-2 2H46l-2 5h-6l1-5H26l-3 8h-5l2-8H12l-3 4H2z"/><rect x="49" y="4" width="12" height="2" rx=".5" opacity=".72"/><rect x="77" y="10" width="9" height="2.2" rx=".5" opacity=".88"/></svg><div class="wpn-info"><div class="tool-label">WEAPON <b id="weaponName">PULSE RIFLE</b></div><div class="ammo-readout"><b id="ammoMag">30 / 30</b><span class="ammo-res-wrap"><svg viewBox="0 0 12 12" width="9" height="9" fill="currentColor" aria-hidden="true"><path d="M3 3h2v8H3zm4 0h2v8H7zM3.5 1h1L5 2.5H3zm4 0h1L9 2.5H7z"/></svg><span id="ammoReserve">90 CELLS</span></span></div></div></div><div class="wpn-subrow"><div class="weapon-slots"><b class="active" data-slot="0">1</b><b data-slot="1">2</b><b data-slot="2">3</b><b data-slot="3">4</b></div><span class="wpn-mode" id="weaponMode">AUTO</span></div><div class="tool-charge"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div class="weapon-note">FIRE <kbd>LMB</kbd>/<kbd>T</kbd> · AIM <kbd>RMB</kbd> · RELOAD <kbd>R</kbd> · <kbd>1-4</kbd> SWITCH</div></div>
 
     <nav class="quick-nav">
       <button data-panel="inventory" class="qn-inv"><b>▤</b><span>INVENTORY</span><em id="invCap">0/24</em><kbd>I</kbd></button>
@@ -292,6 +328,6 @@
     <div class="boot-screen" id="bootScreen"><div class="boot-logo">E</div><div class="boot-title">ECHOVERSE</div><div class="boot-sub">INITIALISING FRONTIER SYSTEMS</div><div class="boot-line"><i></i></div><small>PROCEDURAL TERRAIN // SURVEY NODE 07</small></div>
     <div class="pause-screen hidden" id="pauseScreen"><div class="pause-box" id="pauseMain"><div class="eyebrow">SYSTEM PAUSED</div><h2>TAKE A BREATH,<br>EXPLORER.</h2><p>Your expedition is on hold.</p><button class="primary-btn" id="resumeBtn">RESUME EXPEDITION</button><button class="ghost-btn" id="settingsBtn">⚙ SETTINGS · ENVIRONMENT &amp; WEATHER</button></div><div class="settings-box hidden" id="settingsBox"></div></div>
   </main>
-  <script src="./src/game.js?v=col5"></script>
+  <script src="./src/game.js?v=hud8"></script>
 </body>
 </html>

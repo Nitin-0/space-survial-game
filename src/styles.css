@@ -752,21 +752,8 @@ button.sys-pill.here,button.sys-pill:disabled{cursor:default;opacity:.7}
 #game-shell.flying:not(.touch):not(.cam-cockpit) .topbar .live-dot{display:none!important}
 #game-shell.flying:not(.touch):not(.cam-cockpit) .topbar .system-readout{margin-left:auto;margin-right:10px;font-size:9px;letter-spacing:1.4px;color:var(--ice)}
 
-/* Top-center: slim horizontal navigation compass strip */
-#game-shell.flying:not(.touch):not(.cam-cockpit):not(.cruising):not(.hyperspace):not(.hud-hidden):not(.menu-open) .gps-bar{
-  display:flex!important;
-  top:16px;
-  gap:9px;
-  padding:4px 14px;
-  background:rgba(5,9,11,.42);
-  border:0;
-  border-bottom:1px solid rgba(140,207,192,.32);
-  border-radius:0;
-  font:500 8.5px 'IBM Plex Mono',monospace;
-  letter-spacing:1.1px;
-  color:var(--ice);
-  box-shadow:none;
-}
+/* Top-center: slim horizontal navigation compass strip (hidden in exterior desktop flight where curved canvas nav tape renders) */
+#game-shell.flying:not(.touch):not(.cam-cockpit):not(.cruising):not(.hyperspace):not(.hud-hidden):not(.menu-open) .gps-bar{display:none!important}
 #game-shell.flying:not(.touch):not(.cam-cockpit) .gps-bar .gps-tag{display:none}
 #game-shell.flying:not(.touch):not(.cam-cockpit) .gps-bar i{height:9px;background:var(--line)}
 #game-shell.flying:not(.touch):not(.cam-cockpit) .gps-bar .gps-arrow{color:var(--gold);min-width:auto;font-size:8.5px}
@@ -892,7 +879,7 @@ button.sys-pill.here,button.sys-pill:disabled{cursor:default;opacity:.7}
 
 /* Keep prompts and toasts subtle and clear of the ship silhouette */
 #game-shell.flying:not(.touch):not(.cam-cockpit) .flight-prompt{bottom:78px;padding:5px 12px;font-size:8.5px;background:rgba(5,9,11,.62);border-color:rgba(36,59,56,.85)}
-#game-shell.flying:not(.touch):not(.cam-cockpit) .toast{top:74px;padding:6px 13px;font-size:8.5px;background:rgba(5,9,11,.74);border-color:var(--line)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .toast{top:96px;padding:6px 13px;font-size:8.5px;background:rgba(5,9,11,.78);border-color:var(--line)}
 #game-shell.touch .flight-hud{flex-direction:row;align-items:center;gap:10px}
 #game-shell.touch .f-status,#game-shell.touch .f-mode{display:flex;align-items:center;gap:10px}
 #game-shell.touch .f-ico,#game-shell.touch .f-bar,#game-shell.touch .f-spd-mini,#game-shell.touch .f-mode{display:none!important}
@@ -949,3 +936,213 @@ button.sys-pill.here,button.sys-pill:disabled{cursor:default;opacity:.7}
 }
 #game-shell.touch.flying .preflight-hud:not(.hidden)~.toast,#game-shell.touch.flying .toast{top:112px;bottom:auto}
 #game-shell.touch.in-cabin .scan-hud,#game-shell.touch.cam-cockpit .scan-hud .scan-strip{display:none!important}
+
+/* =====================================================================
+   Updated On-Foot Tactical HUD Pass (?v=hud2)
+   Scoped to desktop on-foot (:not(.touch):not(.flying)) so flight,
+   cockpit, binocular, and mobile touch layouts remain untouched.
+   ===================================================================== */
+.top-compass,.equip-bar,.radar-dist{display:none}
+#game-shell.hud-hidden .top-compass,#game-shell.hud-hidden .equip-bar,#game-shell.hud-hidden .scan-side,#game-shell.hud-hidden .radar-dist,
+#game-shell.menu-open .top-compass,#game-shell.menu-open .equip-bar,#game-shell.menu-open .scan-side,
+#game-shell.bino-on .top-compass,#game-shell.bino-on .equip-bar,#game-shell.bino-on .scan-side,#game-shell.bino-on .radar-dist{display:none!important}
+
+/* 1. Top-left: drop emblem/name on foot & align status panel top edge with minimap (16px) */
+#game-shell:not(.touch):not(.flying):not(.bino-on) .topbar{background:none;height:44px;padding:0 16px}
+#game-shell:not(.touch):not(.flying):not(.bino-on) .topbar .brand,
+#game-shell:not(.touch):not(.flying):not(.bino-on) .topbar .system-readout{display:none!important}
+#game-shell:not(.touch):not(.flying):not(.bino-on) .topbar .icon-btn{position:relative;top:148px;right:4px;opacity:.46;margin-left:auto}
+#game-shell:not(.touch):not(.flying):not(.bino-on) .topbar #pauseBtn{margin-left:6px}
+#game-shell:not(.touch):not(.flying):not(.bino-on) .topbar .icon-btn:hover{opacity:1}
+
+#game-shell:not(.touch):not(.flying) .left-stack{top:16px;left:22px;width:206px}
+#game-shell:not(.touch):not(.flying) .status-panel{
+  padding:10px 13px;
+  background:linear-gradient(155deg,rgba(14,27,36,.68),rgba(8,16,22,.62));
+  border:1px solid rgba(118,168,188,.30);
+  border-radius:6px;
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  box-shadow:0 8px 22px rgba(0,0,0,.32);
+}
+#game-shell:not(.touch):not(.flying) .status-panel .vit-row{grid-template-columns:16px 46px 1fr;gap:8px;margin:8px 0}
+#game-shell:not(.touch):not(.flying) .status-panel .vit-row:first-of-type{margin-top:0}
+#game-shell:not(.touch):not(.flying) .status-panel .vit-row:last-of-type{margin-bottom:0}
+#game-shell:not(.touch):not(.flying) .status-panel .vit-icon{color:#5bd1ee}
+#game-shell:not(.touch):not(.flying) .status-panel .vit-temp .vit-icon{color:#f0a34d}
+#game-shell:not(.touch):not(.flying) .status-panel .vit-row .meter{height:5px;background:rgba(255,255,255,.12);border-radius:3px}
+#game-shell:not(.touch):not(.flying) .status-panel .meter i.health,
+#game-shell:not(.touch):not(.flying) .status-panel .meter i.oxygen{background:linear-gradient(90deg,#39b4d4,#65e0f5);box-shadow:0 0 8px rgba(91,209,238,.35)}
+#game-shell:not(.touch):not(.flying) .status-panel .meter i.btemp{background:linear-gradient(90deg,#d8822e,#f5b25d);box-shadow:0 0 8px rgba(240,163,77,.35)}
+#game-shell:not(.touch):not(.flying) .status-panel .meter i.btemp.cold{background:linear-gradient(90deg,#5eaee8,#9ae0ff)}
+#game-shell:not(.touch):not(.flying) .status-panel .meter i.btemp.hot{background:linear-gradient(90deg,#e05844,#ff8469)}
+
+/* 2. Top-center: crisp horizontal compass */
+#game-shell:not(.touch):not(.flying):not(.bino-on):not(.hud-hidden):not(.menu-open) .top-compass{
+  display:block;position:absolute;top:16px;left:50%;transform:translateX(-50%);
+  width:min(360px,42vw);height:34px;overflow:hidden;pointer-events:none;z-index:11;
+  -webkit-mask-image:linear-gradient(90deg,transparent,black 14%,black 86%,transparent);
+  mask-image:linear-gradient(90deg,transparent,black 14%,black 86%,transparent);
+}
+.tc-track{position:absolute;top:6px;left:0;height:28px;will-change:transform}
+.tc-track::before{content:"";position:absolute;left:0;right:0;top:2px;height:1px;background:rgba(214,230,236,.42)}
+.tc-tick{position:absolute;top:2px;transform:translateX(-50%);width:1px;height:5px;background:rgba(214,230,236,.48)}
+.tc-tick.maj{height:9px;width:1.5px;background:rgba(235,245,248,.82)}
+.tc-lbl{position:absolute;top:13px;transform:translateX(-50%);font:600 10px 'IBM Plex Mono',monospace;letter-spacing:.5px;color:#e4f0f4;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.tc-lbl.n{color:#fff}
+.tc-caret{position:absolute;top:0;left:50%;transform:translateX(-50%);width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid #fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))}
+
+/* 3. Top-right: environmental warning banner tucked left of the minimap */
+#game-shell:not(.touch):not(.flying) .scan-hud{
+  top:16px;left:auto;right:162px;transform:none;align-items:flex-end;
+}
+#game-shell:not(.touch):not(.flying) .space-alert.env-alert{
+  min-width:230px;max-width:280px;padding:9px 14px;gap:11px;
+  background:linear-gradient(155deg,rgba(18,26,34,.82),rgba(10,16,22,.82));
+  border:1px solid rgba(235,160,64,.52);
+  clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
+}
+#game-shell:not(.touch):not(.flying) .space-alert.env-alert b{font-size:9px;letter-spacing:1.3px;color:#f4a847}
+#game-shell:not(.touch):not(.flying) .space-alert.env-alert span:not(.sa-dot):not(.sa-tri){font-size:10px;color:#e6eef0;line-height:1.25}
+#game-shell:not(.touch):not(.flying) .space-alert.env-alert small{font-size:9.5px;color:#f4b86a;letter-spacing:.6px}
+#game-shell:not(.touch):not(.flying) .space-alert.env-alert .sa-tri{color:#f4a847}
+
+/* 4. Top-right: enlarged circular minimap + distance pill underneath */
+#game-shell:not(.touch):not(.flying) .right-stack{top:16px;right:22px;align-items:center}
+#game-shell:not(.touch):not(.flying) .radar-wrap{width:128px;height:128px}
+#game-shell:not(.touch):not(.flying) .minimap-btn{width:124px;height:124px;border:1.5px solid rgba(185,222,232,.48);background:rgba(8,18,24,.58);box-shadow:inset 0 0 22px rgba(0,0,0,.55),0 6px 20px rgba(0,0,0,.35)}
+#game-shell:not(.touch):not(.flying) .radar-dist{
+  display:flex;align-items:center;gap:5px;margin-top:6px;padding:3px 10px;
+  background:rgba(10,20,28,.66);border:1px solid rgba(140,196,214,.28);border-radius:3px;
+  font:600 9.5px 'IBM Plex Mono',monospace;letter-spacing:.5px;color:#e4f1f5;
+}
+#game-shell:not(.touch):not(.flying) .radar-dist svg{color:#9ad6e6}
+#game-shell:not(.touch):not(.flying) .scan-dev{display:none!important}
+
+/* 5. Bottom-left: compact 2-icon equipment bar (equipped tool + bag popover) */
+#game-shell:not(.touch):not(.flying):not(.bino-on):not(.hud-hidden):not(.menu-open) .equip-bar{
+  display:flex;position:absolute;left:22px;bottom:22px;gap:8px;z-index:12;pointer-events:auto;align-items:center;
+}
+.eq-btn{
+  width:50px;height:50px;display:grid;place-items:center;cursor:pointer;
+  background:linear-gradient(155deg,rgba(14,28,38,.78),rgba(8,16,22,.78));
+  border:1px solid rgba(145,196,214,.32);border-radius:7px;color:#d6e4ea;
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  box-shadow:0 6px 18px rgba(0,0,0,.36);transition:all .15s;
+}
+.eq-btn:hover{border-color:#68d6ee;color:#fff;transform:translateY(-1px)}
+.eq-btn.active{border-color:#5bd1ee;background:linear-gradient(155deg,rgba(26,76,98,.86),rgba(14,44,60,.86));color:#7ce8ff;box-shadow:0 0 16px rgba(91,209,238,.36),inset 0 0 12px rgba(91,209,238,.18)}
+.eq-menu{
+  position:absolute;left:0;bottom:58px;min-width:176px;padding:6px;
+  background:rgba(7,15,21,.92);border:1px solid rgba(91,209,238,.38);border-radius:6px;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  box-shadow:0 12px 32px rgba(0,0,0,.55);display:flex;flex-direction:column;gap:2px;
+}
+.eq-menu.hidden{display:none!important}
+.eq-menu hr{border:0;border-top:1px solid rgba(140,196,214,.16);margin:3px 2px}
+.eq-menu button{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;
+  padding:6px 9px;background:transparent;border:1px solid transparent;border-radius:4px;
+  color:#d6e6ec;font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.5px;cursor:pointer;text-align:left;
+}
+.eq-menu button:hover{background:rgba(91,209,238,.14);border-color:rgba(91,209,238,.35);color:#fff}
+.eq-menu kbd{font:600 8.5px 'IBM Plex Mono',monospace;color:#78a8b8;border:1px solid rgba(120,168,184,.35);padding:1px 5px;border-radius:2px}
+
+/* 6. Bottom-right: enlarged weapon card + 1-4 slot row + AUTO mode pill */
+#game-shell:not(.touch):not(.flying) .bottom-right{right:22px;bottom:20px;gap:6px}
+#game-shell:not(.touch):not(.flying) .wpn-card{
+  padding:11px 16px;gap:16px;
+  background:linear-gradient(155deg,rgba(14,27,36,.74),rgba(8,16,22,.74));
+  border:1px solid rgba(138,188,206,.30);
+  clip-path:polygon(12px 0,100% 0,100% 100%,0 100%,0 12px);
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+}
+#game-shell:not(.touch):not(.flying) .tool-label{display:none!important}
+#game-shell:not(.touch):not(.flying) .wpn-sil{width:84px;height:28px;color:#e6f2f6;opacity:.94}
+#game-shell:not(.touch):not(.flying) .wpn-info{min-width:86px}
+#game-shell:not(.touch):not(.flying) .ammo-readout{gap:3px;margin:0}
+#game-shell:not(.touch):not(.flying) .ammo-readout b{font:600 24px 'Barlow Condensed',sans-serif;letter-spacing:.6px;color:#f2f8fa}
+#game-shell:not(.touch):not(.flying) .ammo-res-wrap{display:flex;align-items:center;gap:4px;color:#a8c2cc}
+#game-shell:not(.touch):not(.flying) .ammo-res-wrap span{font:500 9.5px 'IBM Plex Mono',monospace;letter-spacing:.5px;color:#c2d6de}
+.wpn-subrow{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px}
+#game-shell:not(.touch):not(.flying) .weapon-slots{gap:5px}
+#game-shell:not(.touch):not(.flying) .weapon-slots b{
+  min-width:24px;height:20px;cursor:pointer;
+  border:1px solid rgba(140,192,210,.30);background:rgba(10,20,28,.72);color:#9bb6c2;border-radius:3px;
+  font:600 10px 'IBM Plex Mono',monospace;transition:all .12s;
+}
+#game-shell:not(.touch):not(.flying) .weapon-slots b:hover{border-color:#5bd1ee;color:#fff}
+#game-shell:not(.touch):not(.flying) .weapon-slots b.active{
+  border-color:#5bd1ee;background:rgba(46,158,188,.34);color:#e6fbff;box-shadow:0 0 10px rgba(91,209,238,.32);
+}
+.wpn-mode{
+  padding:2px 8px;border:1px solid rgba(140,192,210,.30);border-radius:3px;
+  background:rgba(10,20,28,.72);font:600 8.5px 'IBM Plex Mono',monospace;letter-spacing:1px;color:#c8dce4;
+}
+
+/* 7. Right-side scan prompt above weapon card & clean bottom-center board prompt */
+#game-shell:not(.touch):not(.flying) .scan-side{
+  position:absolute;right:22px;bottom:130px;z-index:11;pointer-events:none;
+  display:flex;align-items:center;gap:7px;padding:5px 11px;
+  background:rgba(10,20,28,.76);border:1px solid rgba(138,188,206,.34);border-radius:4px;
+  font:600 9.5px 'IBM Plex Mono',monospace;letter-spacing:1.1px;color:#e4f2f6;
+  opacity:0;transition:opacity .18s;
+}
+#game-shell:not(.touch):not(.flying) .scan-side.active{opacity:1}
+#game-shell:not(.touch):not(.flying) .scan-side .sc-ico{display:grid;place-items:center;color:#7adcf2}
+#game-shell:not(.touch):not(.flying) .scan-side kbd{border:1px solid #5bd1ee;background:rgba(91,209,238,.16);color:#90e9ff;padding:1px 6px;font-size:8.5px;border-radius:2px}
+#game-shell:not(.touch):not(.flying) .flight-prompt{bottom:28px;border-radius:4px;background:rgba(10,20,28,.78);border:1px solid rgba(138,188,206,.34)}
+
+/* Compact exterior ship panel: just ship name + buttons when viewing from outside (not in cabin / cockpit) */
+#game-shell.flying:not(.in-cabin):not(.cam-cockpit):not(.touch) .preflight-hud{
+  width:auto;max-width:92vw;bottom:22px;padding:7px 10px;
+  background:rgba(5,12,16,.78);border:1px solid rgba(140,207,192,.32);border-radius:4px;
+  box-shadow:0 8px 24px rgba(0,0,0,.42);animation:none;
+}
+#game-shell.flying:not(.in-cabin):not(.cam-cockpit):not(.touch) .preflight-hud.danger{border-color:rgba(239,106,90,.78)}
+#game-shell.flying:not(.in-cabin):not(.cam-cockpit):not(.touch) .preflight-hud.warn{border-color:rgba(217,174,104,.62)}
+#game-shell.flying:not(.in-cabin):not(.cam-cockpit):not(.touch) .preflight-hud .pf-head{
+  margin:0 0 6px;padding:0;border:0;justify-content:center;
+}
+#game-shell.flying:not(.in-cabin):not(.cam-cockpit):not(.touch) .preflight-hud .pf-head span,
+#game-shell.flying:not(.in-cabin):not(.cam-cockpit):not(.touch) .preflight-hud .pf-grid,
+#game-shell.flying:not(.in-cabin):not(.cam-cockpit):not(.touch) .preflight-hud .pf-alert{display:none!important}
+#game-shell.flying:not(.in-cabin):not(.cam-cockpit):not(.touch) .preflight-hud .pf-btns{display:flex;gap:5px}
+#game-shell.flying:not(.in-cabin):not(.cam-cockpit):not(.touch) .preflight-hud .pf-btn{padding:5px 9px;font-size:7.5px;white-space:nowrap}
+
+/* Curved Flight Arcs Exterior HUD (?v=hud4): hide redundant flat corner boxes & keep crisp minimap */
+#game-shell.flying:not(.touch):not(.cam-cockpit):not(.cruising):not(.hyperspace) .topbar .brand,
+#game-shell.flying:not(.touch):not(.cam-cockpit):not(.cruising):not(.hyperspace) .gps-bar,
+#game-shell.flying:not(.touch):not(.cam-cockpit):not(.cruising):not(.hyperspace) .flight-hud .f-status,
+#game-shell.flying:not(.touch):not(.cam-cockpit):not(.cruising):not(.hyperspace) .flight-hud .f-info,
+#game-shell.flying:not(.touch):not(.cam-cockpit):not(.cruising):not(.hyperspace) .flight-hud .f-mode{display:none!important}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .topbar{height:44px;padding:0 22px;background:none}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .topbar .system-readout{margin-left:auto;margin-right:8px;font-size:9px;letter-spacing:1.6px;color:#dceef4}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .right-stack{top:46px;right:22px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .radar-wrap{width:110px;height:110px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .minimap-btn{width:104px;height:104px;border:1.5px solid rgba(185,222,232,.46);background:rgba(8,18,24,.56)}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .scan-dev{margin-top:5px}
+#game-shell.flying:not(.touch):not(.cam-cockpit) .scan-hud{top:102px;left:50%;right:auto;transform:translateX(-50%);align-items:center}
+
+/* Keep the boot screen above all HUD overlays while loading */
+.boot-screen{z-index:100}
+
+/* Compact scanner status + battery indicator beneath the minimap (on-foot & exterior flight) */
+.radar-scan-row{display:none}
+#game-shell:not(.touch):not(.cam-cockpit):not(.bino-on):not(.hud-hidden) .radar-scan-row{
+  display:flex;align-items:center;justify-content:center;gap:8px;margin-top:5px;padding:3px 9px;
+  background:rgba(8,18,24,.70);border:1px solid rgba(140,196,214,.28);border-radius:3px;
+  font:600 8.5px 'IBM Plex Mono',monospace;letter-spacing:.6px;color:#dceef4;white-space:nowrap;
+}
+#game-shell:not(.touch):not(.cam-cockpit):not(.bino-on) .scan-dev{display:none!important}
+.rs-state{display:flex;align-items:center;gap:4px}
+.rs-dot{width:5.5px;height:5.5px;border-radius:50%;background:#5bd1ee;box-shadow:0 0 6px #5bd1ee;flex:none}
+.rs-state.off .rs-dot{background:#6d8086;box-shadow:none}
+.rs-state.off b{color:#8fa3a8}
+.rs-state.chg .rs-dot{background:#f0a848;box-shadow:0 0 6px #f0a848;animation:pfPulse 1.2s ease-in-out infinite}
+.rs-state.chg b{color:#f4be72}
+.rs-state.empty .rs-dot{background:#ef6a5a;box-shadow:0 0 6px #ef6a5a}
+.rs-state.empty b{color:#f28c7f}
+.rs-batt{display:flex;align-items:center;gap:4px;padding-left:7px;border-left:1px solid rgba(140,196,214,.22);color:#9de2f2}
+.rs-batt.low{color:#ef6a5a}
+.rs-batt.chg{color:#f4be72}
+.rs-batt b{font-weight:600;color:#e6f4f8}
